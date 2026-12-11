@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Submittal and schedule impact tracker</title>
+<meta name="claude:search" content="An engineering project controls tool for a railway extension that tracks design and material submittals through the approval workflow and links each one to programme activities and milestones. Users keep a submittal register, record review outcomes, see which late approvals consume float or expose milestones, run what-if delays in working days and export a status report. Styled like classic enterprise scheduling software: white title bar and window, tab strips, dense bordered data grids, Gantt bars and a status bar, similar to a P6-style project controls workspace.">
+<style>
+/* VOICE: a planning engineer's working tool — dense, exact, nothing decorative.
+   IDEA: an enterprise scheduling workspace (P6-style): title bar, tab strip, bordered grids, Gantt bars, status bar.
+   PICTURE: the live register, the activity Gantt and the dependency diagram.
+   COLOUR and TYPE: navy bar, grey chrome, white grids; green/red bars, red/amber/blue/green status; Segoe UI / Tahoma.
+   LAYOUT: sticky title bar + tabs, one view at a time, panels with header strips, tables stack on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--pan:light-dark(#f3f5f8,#161b22);--pan2:light-dark(#e9edf2,#1d232c);--ink:light-dark(#12161c,#e6e9ee);--mute:light-dark(#596273,#9aa3b0);--line:light-dark(#dde2e8,#2a313b);--blue:light-dark(#0a5cff,#5b93ff);--red:light-dark(#d4211a,#ff6a62);--amb:light-dark(#9a6a00,#ffc233);--grn:light-dark(#00804a,#3cc98a);--gry:light-dark(#8a93a0,#6b7480);--redf:light-dark(#fde5e3,#3b1715);--ambf:light-dark(#fff1cc,#3a2d0b);--bluf:light-dark(#e4ecff,#152549);--grnf:light-dark(#dbf2e6,#0f2d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+h1,h2,h3,h4{margin:0;line-height:1.15;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1280px;margin:0 auto;padding-inline:max(3vw,14px)}
+.btn{min-height:40px;padding:8px 14px;border:1px solid var(--line);background:var(--bg);border-radius:8px;cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.sm{min-height:32px;padding:4px 10px;font-size:13px}.btn.warn{color:var(--red)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input,select,textarea{min-height:40px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;width:100%}
+textarea{min-height:72px;resize:vertical}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--mute);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}.nw{white-space:nowrap}.mute{color:var(--mute)}.small{font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;white-space:nowrap;line-height:1.6}
+.chip i{width:8px;height:8px;border-radius:50%;flex:none}
+.l4{background:var(--redf);color:var(--red)}.l3{background:var(--ambf);color:var(--amb)}.l2{background:var(--bluf);color:var(--blue)}.l1{background:var(--pan2);color:var(--mute)}.l0{background:var(--grnf);color:var(--grn)}
+.st{background:var(--pan);color:var(--ink);font-weight:600}
+.card{background:var(--pan);border-radius:12px;padding:18px}
+.card h2{font-size:17px;margin-bottom:12px}
+.view[hidden]{display:none}
+.empty{color:var(--mute);padding:18px 10px;text-align:center}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;white-space:normal;color:var(--mute);font-size:12px;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+.tb{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:12px}
+.tb h1{font-size:clamp(18px,2.2vw,22px);font-weight:800}
+.proj{font-size:13px;color:var(--mute);font-weight:600}
+.dd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--mute)}
+.dd input{width:auto}
+.metro{display:flex;align-items:center;gap:0;font-size:12px;font-weight:600;color:var(--mute);list-style:none;margin:0;padding:0}
+.metro li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.metro li+li::before{content:"";width:28px;height:4px;background:var(--ink);margin-inline:6px;border-radius:2px}
+.metro b{width:12px;height:12px;border-radius:50%;border:3px solid var(--ink);background:var(--bg)}
+.tabs{display:flex;gap:2px;padding-bottom:0}
+.tabs a{flex:none;padding:10px 14px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs a[aria-current=page]{color:var(--ink);border-color:var(--blue)}
+.tabs a:hover{color:var(--ink)}
+@media(max-width:1000px){.metro{display:none}}
+@media(max-width:600px){.tb{flex-wrap:wrap}.tabs a{padding:10px 10px}}
+</style>
+<header class="top">
+  <div class="wrap tb">
+    <div><div class="proj" id="projName"></div><h1>Engineering submittal &amp; schedule impact tracker</h1></div>
+    <ol class="metro" aria-label="Dependency chain"><li><b></b>Submittal</li><li><b></b>Required approval</li><li><b></b>Activity</li><li><b></b>Milestone</li></ol>
+    <label class="dd" for="dataDate">Data date <input type="date" id="dataDate"></label>
+  </div>
+  <nav class="wrap tabs scroll" id="tabs" aria-label="Views">
+    <a href="#overview">Overview</a><a href="#register">Register</a><a href="#impact">Schedule impact</a><a href="#dependency">Dependency view</a><a href="#what-if">What-if</a><a href="#report">Report</a><a href="#setup">Settings</a>
+  </nav>
+</header>
+
+<style>
+main{padding-block:22px 60px}
+.hl{display:grid;gap:6px;margin-bottom:18px}
+.hl h2{font-size:clamp(24px,3.4vw,36px);font-weight:800}
+.hl p{margin:0;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.kpi{display:grid;gap:2px;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer}
+.kpi:hover{border-color:var(--mute)}
+.kpi .kl{font-size:13px;font-weight:600;color:var(--mute)}
+.kpi b{font-size:34px;line-height:1.1;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi .ks{font-size:12px;color:var(--mute)}
+.kpi.r{border-color:var(--red)}.kpi.r b{color:var(--red)}.kpi.a b{color:var(--amb)}.kpi.a{border-color:var(--amb)}
+.g2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+@media(max-width:860px){.g2{grid-template-columns:minmax(0,1fr)}}
+.sbar{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--pan2);margin-bottom:12px}
+.sbar span{height:100%}
+.leg{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 16px;font-size:14px}
+.leg div{display:flex;align-items:center;gap:8px}.leg i{width:10px;height:10px;border-radius:3px;flex:none}.leg b{margin-left:auto;font-variant-numeric:tabular-nums}
+.alist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.alist li{background:var(--bg);border-radius:10px;padding:10px 12px}
+.alist button.lk{all:unset;cursor:pointer;font-weight:700}
+.alist button.lk:hover{text-decoration:underline}
+.alist button.lk:focus-visible{outline:2px solid var(--blue)}
+.alist .why{font-size:13px;color:var(--mute);margin-top:4px}
+.arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.up{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;align-items:start}
+.up .dt{font-weight:800;font-size:18px;line-height:1.1;white-space:nowrap}
+.up .dt small{display:block;font-size:11px;font-weight:600;color:var(--mute)}
+.up>.chip{justify-self:end}
+@media(max-width:600px){.up{grid-template-columns:56px minmax(0,1fr)}.up>.chip{grid-column:2;justify-self:start}}
+.msr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 12px;background:var(--bg);border-radius:10px;margin-bottom:8px}
+</style>
+<main class="wrap">
+<section class="view" id="v-overview">
+  <div class="hl"><h2 id="headline">Loading…</h2><p id="subline"></p></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="g2">
+    <div class="card"><h2>Needs attention</h2><ul class="alist" id="attn"></ul></div>
+    <div class="card"><h2>Required approval dates – next <span id="upWin"></span> working days</h2><ul class="alist" id="upcoming"></ul></div>
+  </div>
+  <div class="g2">
+    <div class="card"><h2>Approval status</h2><div class="sbar" id="sbar"></div><div class="leg" id="sleg"></div></div>
+    <div class="card"><h2>Milestones</h2><div id="msov"></div></div>
+  </div>
+  <p class="note">Sample data: a fictional railway extension package with fictional contractors. Reset or edit it under Settings. Changes are kept in this browser.</p>
+</section>
+
+<style>
+.tool{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}
+.tool>*{flex:1 1 160px}.tool .btn{flex:0 0 auto}
+.tool .q{flex:2 1 240px}
+.rowlink{cursor:pointer}.rowlink:hover td{background:var(--pan)}
+.od{color:var(--red);font-size:12px;font-weight:700;margin-top:3px}
+th.s{cursor:pointer;user-select:none}th.s:hover{color:var(--ink)}
+.vh{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.vh h2{font-size:clamp(22px,3vw,30px);font-weight:800}
+.vh p{margin:4px 0 0;color:var(--mute);max-width:70ch}
+.ttl{max-width:340px}
+</style>
+<section class="view" id="v-register" hidden>
+  <div class="vh"><div><h2>Submittal register</h2><p id="regCount"></p></div><button class="btn pri" data-a="newsub">New submittal</button></div>
+  <div class="tool">
+    <label class="f q">Search<input id="fq" type="search" placeholder="ID, title, contractor, activity"></label>
+    <label class="f">Discipline<select id="fdisc"></select></label>
+    <label class="f">Status<select id="fst"></select></label>
+    <label class="f">Show<select id="fflag">
+      <option value="">All submittals</option><option value="overdue">Overdue (past planned approval)</option><option value="critical">Critical pending approvals</option><option value="exposure">Milestone exposure</option><option value="float">Consuming float or worse</option><option value="review">Submitted / under review</option><option value="returned">Returned for revision</option><option value="approved">Approved</option><option value="unlinked">Not linked to programme</option></select></label>
+    <button class="btn" data-a="clearf">Clear filters</button>
+  </div>
+  <div class="scroll"><table class="stack"><thead><tr id="regHead"></tr></thead><tbody id="regBody"></tbody></table></div>
+</section>
+
+<style>
+.defs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:16px}
+.defs div{border-left:4px solid var(--ink);padding:4px 0 4px 14px}
+.defs h3{font-size:15px;margin-bottom:4px}.defs p{margin:0;font-size:14px;color:var(--mute)}
+.c4{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:18px}
+.c4 .card h2{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.c4 .card h2 b{font-size:22px}
+.c4 ul{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}
+.c4 li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lkb{all:unset;cursor:pointer;font-weight:600;color:var(--blue)}.lkb:hover{text-decoration:underline}.lkb:focus-visible{outline:2px solid var(--blue)}
+h3.sec{font-size:18px;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.why{font-size:13px;color:var(--mute);max-width:46ch}
+</style>
+<section class="view" id="v-impact" hidden>
+  <div class="vh"><div><h2>Schedule impact analysis</h2><p>Each submittal–activity link is assessed against the activity's required approval date and total float, in working days.</p></div></div>
+  <div class="defs">
+    <div><h3>Overdue document</h3><p>The approval is past its planned approval date. A document-control measure — it says nothing on its own about the programme.</p></div>
+    <div><h3>Float consumption</h3><p>The forecast approval is later than the activity's required date, but within its total float. The delay can be absorbed.</p></div>
+    <div><h3>Milestone exposure</h3><p>The forecast lateness exceeds total float. The milestone is <em>potentially</em> affected — confirm in the programme before reporting a delay.</p></div>
+  </div>
+  <div class="c4" id="c4"></div>
+  <h3 class="sec">Submittal–activity links</h3>
+  <div class="scroll"><table class="stack" id="lnkT"></table></div>
+  <h3 class="sec">Programme activities <button class="btn sm" data-a="newact">Add activity</button></h3>
+  <div class="glg"><span><i class="gb"></i>Planned bar</span><span><i class="gb cr"></i>Critical / exposed</span><span><i class="rq"></i>Required approval</span><span><i class="fcm"></i>Forecast approval (red = late)</span><span>┊ Data date</span><span id="gRng"></span></div>
+  <div class="scroll"><table class="stack" id="actT"></table></div>
+</section>
+
+<style>
+.dtool{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.dtool label{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
+.dtool input[type=checkbox]{width:20px;height:20px;min-height:0}
+.dtool select{width:auto}
+.dgw{overflow-x:auto;background:var(--pan);border-radius:12px;padding:16px}
+.dg{position:relative;display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:64px;min-width:900px}
+.dg>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.dcol{display:flex;flex-direction:column;gap:10px;justify-content:space-around;position:relative;z-index:1}
+.dcol h4{font-size:12px;color:var(--mute);font-weight:700;margin-bottom:2px}
+.node{all:unset;box-sizing:border-box;display:block;cursor:pointer;background:var(--bg);border:1px solid var(--line);border-left:5px solid var(--gry);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.35;transition:opacity .15s}
+.node:focus-visible{outline:2px solid var(--blue)}
+.node b{display:block;font-size:13px}
+.node .t{color:var(--mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node.v4{border-left-color:var(--red)}.node.v3{border-left-color:var(--amb)}.node.v2{border-left-color:var(--blue)}.node.v0{border-left-color:var(--grn)}
+.node.on{box-shadow:0 0 0 2px var(--ink)}.dg.sel .node:not(.on){opacity:.4}
+.expl{margin-top:16px;display:grid;gap:10px}
+.expl .card{background:var(--bg);border:1px solid var(--line)}
+.expl ul{margin:8px 0 0;padding-left:18px;font-size:14px}
+</style>
+<section class="view" id="v-dependency" hidden>
+  <div class="vh"><div><h2>Dependency view</h2><p>Submittal → required approval → linked activity → project milestone. Select any box to trace its path and see why it is flagged.</p></div></div>
+  <div class="dtool">
+    <label><input type="checkbox" id="dOnly" checked> Flagged links only</label>
+    <label>Milestone <select id="dMs"></select></label>
+    <span class="small mute"><span class="chip l4">Exposure</span> <span class="chip l3">Float</span> <span class="chip l2">Watch</span> <span class="chip l0">Clear</span></span>
+  </div>
+  <div class="dgw" id="dgw"><div class="dg" id="dg"></div></div>
+  <div class="expl" id="expl"></div>
+</section>
+
+<style>
+.wi{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){.wi{grid-template-columns:minmax(0,1fr)}}
+.wi form{display:grid;gap:12px}
+.rad{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;font-weight:600}
+.rad label{display:flex;gap:6px;align-items:center}.rad input{width:18px;height:18px;min-height:0}
+.res{font-size:clamp(18px,2.2vw,22px);font-weight:700;line-height:1.3;margin-bottom:12px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.facts div{background:var(--bg);border-radius:10px;padding:10px 12px}
+.facts span{display:block;font-size:12px;color:var(--mute);font-weight:600}.facts b{font-size:18px}
+.asm{font-size:13px;color:var(--mute);margin:14px 0 0;padding-left:18px}
+</style>
+<section class="view" id="v-what-if" hidden>
+  <div class="vh"><div><h2>What-if: revised approval date</h2><p>Simulate a later (or earlier) approval and see which linked activities and milestones are exposed. Nothing is saved unless you choose to.</p></div></div>
+  <div class="wi">
+    <form class="card" id="wiF" autocomplete="off">
+      <label class="f">Submittal<select id="wiSub"></select></label>
+      <div class="rad"><label><input type="radio" name="wim" value="d" checked> Delay in working days</label><label><input type="radio" name="wim" value="t"> Revised date</label></div>
+      <label class="f" id="wiDL">Delay vs current forecast (working days)<input id="wiDays" type="number" step="1" value="8" inputmode="numeric"></label>
+      <label class="f" id="wiTL" hidden>Revised approval date<input id="wiDate" type="date"></label>
+      <div id="wiBase" class="small mute"></div>
+      <button class="btn" type="button" data-a="wisave" id="wiSave">Save scenario date as forecast</button>
+    </form>
+    <div class="card" id="wiOut"></div>
+  </div>
+</section>
+
+<style>
+.rep{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:clamp(16px,3vw,32px)}
+.rep h2{font-size:24px;margin-bottom:4px}.rep h3{font-size:16px;margin:22px 0 8px}
+.rep table{font-size:13px}.rep ol{padding-left:20px}.rep li{margin-bottom:6px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+#cpy{width:100%;min-height:200px;margin-top:10px;font-size:13px}
+</style>
+<section class="view" id="v-report" hidden>
+  <div class="vh"><div><h2>Status report</h2><p>Generated from the current register, links and data date.</p></div>
+    <div class="acts"><button class="btn pri" data-a="dlrep" id="dlRep" hidden>Download report (.html)</button><button class="btn" data-a="dlcsv" id="dlCsv" hidden>Download register (.csv)</button><button class="btn" data-a="cpyrep">Copy report as text</button></div></div>
+  <textarea id="cpy" hidden readonly aria-label="Report text"></textarea>
+  <div class="rep" id="rep"></div>
+</section>
+
+<style>
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.sg .wide{grid-column:1/-1}
+#msT input{min-height:36px;font-size:15px}
+</style>
+<section class="view" id="v-setup" hidden>
+  <div class="vh"><div><h2>Settings</h2><p>Calendar and thresholds drive every working-day calculation in the tracker.</p></div></div>
+  <form class="card sg" id="setF" autocomplete="off">
+    <label class="f wide">Project<input name="project"></label>
+    <label class="f">Working week<select name="week"><option value="sunthu">Sunday–Thursday (Fri/Sat off)</option><option value="monfri">Monday–Friday (Sat/Sun off)</option><option value="satthu">Saturday–Thursday (Fri off)</option></select></label>
+    <label class="f">Standard review period (wd)<input name="review" type="number" min="1" step="1"></label>
+    <label class="f">Resubmission allowance (wd)<input name="resub" type="number" min="0" step="1"></label>
+    <label class="f">Look-ahead window (wd)<input name="look" type="number" min="1" step="1"></label>
+    <label class="f">Low float threshold (wd)<input name="lowF" type="number" min="0" step="1"></label>
+    <label class="f wide">Non-working days / holidays (YYYY-MM-DD, separated by commas or lines)<textarea name="hol" placeholder="2027-02-22, 2027-03-29"></textarea></label>
+  </form>
+  <h3 class="sec">Project milestones <button class="btn sm" data-a="newms">Add milestone</button></h3>
+  <div class="scroll"><table id="msT"></table></div>
+  <h3 class="sec">Sample dataset</h3>
+  <p class="note">Resetting rebuilds the sample register with dates set around today's date. Your edits will be replaced.</p>
+  <button class="btn warn" data-a="reset" id="resetB">Reset sample data</button>
+</section>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;z-index:50;background:rgb(0 0 0/.45);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow-y:auto}
+.ov[hidden]{display:none}
+.mod{width:min(960px,100%);background:var(--bg);border-radius:14px;padding:clamp(16px,3vw,26px);box-shadow:0 20px 60px rgb(0 0 0/.3)}
+.mh{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:14px}
+.mh h2{font-size:clamp(19px,2.4vw,24px)}
+.mh .id{font-size:13px;color:var(--mute);font-weight:700}
+.fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.fg .wide{grid-column:1/-1}
+.err{color:var(--red);font-weight:600;font-size:14px;min-height:1em}
+.steps{display:flex;list-style:none;padding:0;margin:0 0 16px;gap:0;flex-wrap:wrap}
+.steps li{flex:1 1 120px;position:relative;padding:22px 6px 0;font-size:13px;font-weight:600;color:var(--mute)}
+.steps li::before{content:"";position:absolute;top:8px;left:0;right:0;height:4px;background:var(--line)}
+.steps li::after{content:"";position:absolute;top:2px;left:0;width:16px;height:16px;border-radius:50%;background:var(--bg);border:3px solid var(--line)}
+.steps li.done{color:var(--ink)}.steps li.done::before{background:var(--ink)}.steps li.done::after{border-color:var(--ink);background:var(--ink)}
+.steps li.cur{color:var(--ink)}.steps li.cur::after{border-color:var(--blue);background:var(--bg)}
+.steps li.cur.bad::after{border-color:var(--red)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 16px;margin-bottom:16px}
+.kv div{font-size:14px}.kv span{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.box{background:var(--pan);border-radius:10px;padding:14px;margin-bottom:14px}
+.box h3{font-size:15px;margin-bottom:8px}
+.box ul{margin:0;padding-left:18px}
+.wfb{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.hist{list-style:none;padding:0;margin:0}
+.hist li{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hist .hd{font-weight:700;white-space:nowrap}
+.hist .hn{color:var(--mute);font-size:13px}
+.lchk{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 14px;max-height:260px;overflow:auto;padding:4px}
+.lchk label{display:flex;gap:8px;align-items:start;font-size:14px}.lchk input{width:18px;height:18px;min-height:0;margin-top:2px;flex:none}
+.fr{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+.fr .sp{margin-right:auto}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:60;font-size:14px}
+.toast[hidden]{display:none}
+@media(max-width:600px){.ov{padding:0}.mod{border-radius:0;min-height:100%}}
+</style>
+<div class="ov" id="ov" hidden><div class="mod" role="dialog" aria-modal="true" aria-labelledby="mt" id="mod"></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<style>
+/* P6-style skin */
+:root,:root[data-theme=dark],:root[data-theme=light]{color-scheme:light}
+:root{--bg:light-dark(#fff,#1c2026);--app:light-dark(#fff,#16191e);--pan:light-dark(#f4f5f7,#22272e);--pan2:light-dark(#e1e4e8,#2b313a);--ink:light-dark(#1b1d21,#e2e5e9);--mute:light-dark(#555c66,#9aa3ad);--line:light-dark(#bfc5cc,#3a414b);--grid:light-dark(#dde1e6,#2f353e);--blue:light-dark(#1d5fa7,#6aa3e8);--bar:light-dark(#fff,#1c2026);--sel:light-dark(#d5e5f7,#24384f);--hdr:light-dark(#f3f4f6,#252a31);--alt:light-dark(#fafbfc,#1f242a)}
+body{font:13px/1.4 "Segoe UI",Tahoma,Arial,sans-serif;background:var(--app)}
+.top{background:var(--bg);color:var(--ink);border-bottom:0}
+.tb{padding-block:8px}
+.tb h1{color:var(--ink);font-size:17px;font-weight:600}
+.proj{color:var(--mute);font-weight:400;font-size:12px}
+.dd{color:var(--mute);font-weight:400}
+.metro{color:var(--mute);font-weight:400}.metro li+li::before{background:var(--line);height:2px}.metro b{border:2px solid var(--mute);background:var(--bg);width:10px;height:10px}
+.tabs{max-width:none;background:var(--bg);padding:5px max(3vw,14px) 0;gap:2px;border-bottom:1px solid var(--line)}
+.tabs a{background:var(--hdr);color:var(--ink);border:1px solid var(--line);border-bottom:0;padding:5px 14px;font-weight:400;font-size:13px;border-top:3px solid transparent}
+.tabs a[aria-current=page]{background:var(--bg);font-weight:600;border-top-color:var(--blue);margin-bottom:-1px;padding-bottom:6px}
+.tabs a:hover{background:var(--bg)}
+main{padding-block:14px 70px}
+.hl{margin-bottom:12px;gap:2px}.hl h2{font-size:22px;font-weight:600}
+.vh{margin-bottom:10px}.vh h2{font-size:18px;font-weight:600}.vh p{font-size:13px}
+.btn{border-radius:2px;min-height:30px;padding:4px 12px;background:var(--hdr);border-color:light-dark(#a3aab3,#4a525d);font-weight:400}
+.btn:hover{border-color:var(--blue);background:var(--sel)}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.pri:hover{background:light-dark(#18518f,#5590d6)}
+.btn.sm{min-height:26px;padding:2px 9px;font-size:12px}
+input,select,textarea{border-radius:2px;min-height:30px;padding:4px 7px;font-size:13px;border-color:var(--line)}
+label.f{font-size:12px;gap:3px;font-weight:400}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:0;padding:12px}
+.card h2,.box h3{margin:-12px -12px 10px;padding:6px 12px;background:var(--hdr);border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.c4 .card h2 b{font-size:13px}
+.kpis{gap:8px}
+.kpi{border-radius:0;border:1px solid var(--line);border-left:4px solid var(--gry);padding:8px 12px}
+.kpi b{font-size:26px;font-weight:600}.kpi .kl{font-weight:600;color:var(--ink);font-size:12px}
+.kpi.r{border-color:var(--line);border-left-color:var(--red)}.kpi.a{border-color:var(--line);border-left-color:#e8a317}
+.kpi:hover{background:var(--sel);border-color:var(--blue)}
+.chip{border-radius:2px;font-weight:600;font-size:11.5px;padding:1px 7px}
+.st{background:transparent;border:1px solid var(--line)}
+.sbar{border-radius:0;border:1px solid var(--line);height:18px}
+.alist{gap:0;border:1px solid var(--grid)}
+.alist li{border-radius:0;padding:8px 10px;border-bottom:1px solid var(--grid)}.alist li:nth-child(even){background:var(--alt)}.alist li:last-child{border-bottom:0}
+.up .dt{font-weight:600;font-size:15px}
+.msr{border-radius:0;border:1px solid var(--grid);margin-bottom:-1px}
+.scroll:has(>table){background:var(--bg);border:1px solid var(--line)}
+table{font-size:12.5px}
+th{background:var(--hdr);border:1px solid var(--line);border-top:0;color:var(--ink);font-weight:600;padding:5px 8px;font-size:12px}
+th:first-child,td:first-child{border-left:0}th:last-child,td:last-child{border-right:0}
+td{border:1px solid var(--grid);border-top:0;padding:5px 8px}
+tbody tr:nth-child(even) td{background:var(--alt)}
+.rowlink:hover td,.rowlink:focus td{background:var(--sel)!important}
+.defs div{border-left:3px solid var(--blue);background:var(--bg);padding:8px 12px;border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.defs h3{font-size:13px}.defs p{font-size:12.5px}
+h3.sec{font-size:14px;font-weight:600;margin:16px 0 6px}
+.dgw{background:var(--bg);border:1px solid var(--line);border-radius:0}
+.node{border-radius:0;font-size:12px}
+.expl .card{border-left:3px solid var(--blue)}
+.ov{background:rgb(0 0 0/.35)}
+.mod{border-radius:0;padding:0 16px 16px;border:1px solid var(--line)}
+.mh{margin:0 -16px 14px;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line);align-items:center}
+.mh h2{font-size:16px;font-weight:600}.mh .id{color:var(--mute);font-weight:400;font-size:12px}
+.box{background:var(--bg);border:1px solid var(--line);border-radius:0;padding:12px;margin-bottom:10px}
+.steps li{font-weight:400;font-size:12px}
+.hist li{font-size:13px}
+.rep{border-radius:0;border:1px solid var(--line)}
+.toast{border-radius:2px}
+.gc{min-width:240px;width:260px}
+.gt{position:relative;height:18px;min-width:220px;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--grid) calc(10% - 1px) 10%)}
+.gb{position:absolute;top:5px;height:9px;background:#3d9f4b;border:1px solid #1e6b2a}.gb.cr{background:#d9312b;border-color:#8a1410}
+.rq{position:absolute;top:4px;width:9px;height:9px;background:var(--ink);transform:translateX(-50%) rotate(45deg)}
+.fcm{position:absolute;top:-2px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:8px solid var(--blue);transform:translateX(-50%)}.fcm.late{border-top-color:#d9312b}
+.dl{position:absolute;top:-5px;bottom:-5px;border-left:1px dashed #1d5fa7}
+.glg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mute);font-weight:400}
+.glg span{display:inline-flex;gap:5px;align-items:center}
+.glg .gb,.glg .rq,.glg .fcm{position:static;transform:none;display:inline-block}.glg .gb{width:22px}.glg .rq{transform:rotate(45deg)}
+#lnkT .why{min-width:40ch;max-width:60ch}#lnkT td:nth-child(2),#actT td:nth-child(2){min-width:190px}#lnkT td:nth-child(5){min-width:150px}
+.foot{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:0;background:var(--bg);border-top:1px solid var(--line);color:var(--mute);font-size:12px;overflow-x:auto}
+.foot span{padding:4px 12px;border-right:1px solid var(--line);white-space:nowrap}
+@media(max-width:600px){.btn{min-height:40px}input,select,textarea{min-height:40px;font-size:16px}.tabs a{padding:8px 10px}}
+</style>
+<div class="foot" id="foot" role="status"></div>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const P=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const F=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const okD=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'');
+const fd=s=>{if(!okD(s))return '—';const d=P(s);return d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()};
+const fds=s=>{if(!okD(s))return '—';const d=P(s);return d.getDate()+' '+MON[d.getMonth()]};
+const today=()=>F(new Date());
+const pl=(n,w)=>n+' '+w+(n===1?'':'s');
+const WEEKS={sunthu:{n:'Sunday–Thursday',d:[0,1,2,3,4]},monfri:{n:'Monday–Friday',d:[1,2,3,4,5]},satthu:{n:'Saturday–Thursday',d:[6,0,1,2,3,4]}};
+let S,L=[],M=[],HK=null,HS=new Set();
+const hol=()=>{if(S.set.hol!==HK){HK=S.set.hol;HS=new Set(String(HK||'').match(/\d{4}-\d{2}-\d{2}/g)||[])}return HS};
+const isW=d=>(WEEKS[S.set.week]||WEEKS.sunthu).d.includes(d.getDay())&&!hol().has(F(d));
+const addWD=(s,n)=>{const d=P(s),st=n<0?-1:1;let k=Math.abs(Math.round(n||0));while(k>0){d.setDate(d.getDate()+st);if(isW(d))k--}return F(d)};
+const wdb=(a,b)=>{if(!okD(a)||!okD(b)||a===b)return 0;let x=P(a),y=P(b),sg=1;if(x>y){[x,y]=[y,x];sg=-1}let c=0;while(x<y){x.setDate(x.getDate()+1);if(isW(x))c++}return c*sg};
+const mx=(a,b)=>a>b?a:b;
+
+const ST=['Draft','Submitted','Under Review','Approved','Approved with Comments','Revise and Resubmit'];
+const SC={'Draft':'var(--gry)','Submitted':'#8fb3ff','Under Review':'var(--blue)','Approved':'var(--grn)','Approved with Comments':'#62c79a','Revise and Resubmit':'var(--red)'};
+const CODE={'Approved':'Code A','Approved with Comments':'Code B','Revise and Resubmit':'Code C'};
+const DISC=['Civil','Track','Signalling','Telecom','SCADA','Power Supply'];
+const TYPES=['Design Drawing','Shop Drawing','Design Calculation','Design Data','Method Statement','Material Submittal','Test Procedure','Management Plan'];
+const ER="Engineer's Representative";
+const isAp=s=>s.status==='Approved'||s.status==='Approved with Comments';
+const nextRev=r=>/^\d+$/.test(r)?String(+r+1):/^[A-Ya-y]$/.test(r)?String.fromCharCode(r.toUpperCase().charCodeAt(0)+1):(r||'A')+'.1';
+const odue=s=>!isAp(s)&&okD(s.plan)&&s.plan<S.set.dd;
+const stChip=st=>`<span class="chip st"><i style="background:${SC[st]||'var(--gry)'}"></i>${esc(st)}</span>`;
+const lvChip=r=>r?`<span class="chip l${r.lvl}">${esc(r.tag)}</span>`:'<span class="chip l1">Not linked</span>';
+
+/* ---------- sample data ---------- */
+const DEF={project:'Line 2 Eastern Extension – Package 3, Stations E5–E8',week:'sunthu',hol:'',review:10,resub:5,look:10,lowF:5};
+function seed(dd){
+  S={v:1,set:{...DEF,dd},ms:[],acts:[],subs:[]};
+  const w=n=>addWD(dd,n);
+  S.ms=[['MS-04','Viaduct V2 handover to trackwork',40],['MS-06','Track complete UP/DN, E5–E8',75],['MS-08','Traction power energisation, TPSS-2',90],['MS-10','Signalling dynamic testing start',115]].map(([id,name,o])=>({id,name,date:w(o)}));
+  S.acts=[
+    ['CV-2140','Pier caps P14–P22, Viaduct V2',12,35,3,2,'MS-04'],
+    ['CV-2215','Deck waterproofing and parapets, Viaduct V2',22,38,2,8,'MS-04'],
+    ['CV-2310','Station E6 platform slab and edge',18,50,14,6,'MS-06'],
+    ['TR-3105','Track plinths and rail fastenings, Viaduct V2 (UP/DN)',42,68,0,27,'MS-06'],
+    ['TR-3220','Turnout installation, E7 crossover',48,70,4,18,'MS-06'],
+    ['SG-4110','Trackside signalling equipment installation, E5–E7',55,85,6,30,'MS-10'],
+    ['SG-4205','Interlocking cubicle installation, SER E6',40,60,10,15,'MS-10'],
+    ['SG-4310','Interlocking data preparation and factory acceptance test',20,55,2,5,'MS-10'],
+    ['TC-5102','Fibre-optic backbone cable pulling, E5–E8',25,50,18,12,'MS-10'],
+    ['TC-5230','TETRA base station installation, E6',35,55,9,20,'MS-10'],
+    ['SC-6105','SCADA RTU installation, TPSS-2',38,58,7,22,'MS-08'],
+    ['PS-7110','TPSS-2 transformer and 33 kV switchgear installation',15,45,5,-2,'MS-08'],
+    ['PS-7230','OCS mast foundations, Viaduct V2',28,52,1,12,'MS-08'],
+    ['PS-7305','TPSS-2 energisation tests',60,80,0,40,'MS-08']
+  ].map(([id,desc,ps,pf,tf,req,ms])=>({id,desc,ps:w(ps),pf:w(pf),tf,req:w(req),ms}));
+  const C='Najd Civil JV',T='TrackWorks Arabia',G='SigTech Rail Systems',K='Gulf Telecom Integrators',A='Arabian Control Systems',E='PowerGrid E&M';
+  // id,title,disc,type,con,sub,plan,status,rev,act,ret,fc,links,prev,note
+  const R=[
+    ['L2E-P3-CV-SD-0141','Pier cap reinforcement details P14–P22, Viaduct V2','Civil','Shop Drawing',C,-18,-4,'Under Review','B',null,null,4,['CV-2140'],[['A',-38,-24,'Lap lengths at pier cap/column interface not per design basis; clash with OCS cast-in anchors.']]],
+    ['L2E-P3-CV-MS-0152','Method statement – deck waterproofing and parapet installation','Civil','Method Statement',C,-10,3,'Under Review','A',null,null,null,['CV-2215']],
+    ['L2E-P3-CV-DD-0118','Station E6 platform edge and coping details','Civil','Design Drawing',C,-30,-12,'Approved with Comments','A',-10,null,null,['CV-2310'],[],'Coping tolerance to be confirmed against final track alignment survey.'],
+    ['L2E-P3-CV-PL-0105','Noise and vibration monitoring plan','Civil','Management Plan',C,-26,-11,'Under Review','A',null,null,null,[]],
+    ['L2E-P3-TR-DD-0221','Track alignment and cant design, E5–E8','Track','Design Drawing',T,-45,-28,'Approved','A',-26,null,null,['TR-3105','TR-3220']],
+    ['L2E-P3-TR-DC-0207','Track plinth design and fastening layout, Viaduct V2','Track','Design Calculation',T,-25,-8,'Revise and Resubmit','B',null,-5,null,['TR-3105'],[['A',-50,-33,'Rail fastening spacing not aligned with supplier data.']],'Plinth spacing at expansion joints to be revised; provide rail–structure interaction check.'],
+    ['L2E-P3-TR-MA-0214','Material approval – 60E1 turnouts and point machine interface','Track','Material Submittal',T,-30,-12,'Under Review','A',null,null,22,['TR-3220']],
+    ['L2E-P3-SG-DD-0305','Signalling scheme plan, E5–E8','Signalling','Design Drawing',G,-40,-20,'Approved','B',-18,null,null,['SG-4110','SG-4310'],[['A',-62,-47,'Overlap lengths at E6 platform starters to be justified.']]],
+    ['L2E-P3-SG-DD-0322','Interlocking data and control tables, E5–E8','Signalling','Design Data',G,-14,1,'Under Review','C',null,null,null,['SG-4310'],[['A',-55,-41,'Route locking for E7 crossover incomplete.'],['B',-36,-20,'Flank protection conditions missing for points 7A/7B.']]],
+    ['L2E-P3-SG-SD-0331','SER E6 equipment layout and cable routing','Signalling','Shop Drawing',G,-6,6,'Submitted','A',null,null,null,['SG-4205']],
+    ['L2E-P3-SG-MS-0340','Method statement – axle counter and signal installation','Signalling','Method Statement',G,null,22,'Draft','A',null,null,null,['SG-4110']],
+    ['L2E-P3-TC-DD-0408','Fibre-optic backbone route and splice plan','Telecom','Design Drawing',K,-15,-3,'Approved with Comments','A',-2,null,null,['TC-5102'],[],'Splice closure locations at E7 to be coordinated with drainage chambers.'],
+    ['L2E-P3-TC-MA-0415','TETRA base station equipment – material submittal','Telecom','Material Submittal',K,-12,2,'Under Review','A',null,null,null,['TC-5230']],
+    ['L2E-P3-TC-SD-0422','Station E6 telecom equipment room layout','Telecom','Shop Drawing',K,null,14,'Draft','A',null,null,null,['TC-5230']],
+    ['L2E-P3-SC-DD-0502','SCADA RTU I/O list and panel GA, TPSS-2','SCADA','Design Drawing',A,-20,-6,'Revise and Resubmit','A',null,-3,19,['SC-6105'],[],'I/O list does not reflect final switchgear protection relays; update panel GA accordingly.'],
+    ['L2E-P3-SC-DD-0510','SCADA network architecture and IP plan','SCADA','Design Drawing',A,-8,5,'Under Review','A',null,null,null,['SC-6105']],
+    ['L2E-P3-PS-SD-0611','TPSS-2 transformer and 33 kV switchgear foundations','Power Supply','Shop Drawing',E,-22,-9,'Under Review','B',null,null,5,['PS-7110'],[['A',-44,-30,'Cable trench levels conflict with earthing grid.']]],
+    ['L2E-P3-PS-DD-0604','TPSS-2 earthing and bonding layout','Power Supply','Design Drawing',E,-24,-10,'Approved','A',-1,null,null,['PS-7110']],
+    ['L2E-P3-PS-DC-0618','OCS mast foundation design calculations, Viaduct V2','Power Supply','Design Calculation',E,-16,-1,'Under Review','A',null,null,null,['PS-7230']],
+    ['L2E-P3-PS-TP-0630','Energisation test procedure, TPSS-2','Power Supply','Test Procedure',E,-3,10,'Submitted','A',null,null,null,['PS-7305']]
+  ];
+  S.subs=R.map(([id,title,disc,type,con,sub,plan,status,rev,act,ret,fc,links,prev,note])=>{
+    const s={id,title,disc,type,con,sub:sub==null?'':w(sub),plan:w(plan),status,rev,act:act==null?'':w(act),ret:ret==null?'':w(ret),fc:fc==null?'':w(fc),links,notes:'',hist:[]};
+    const h=[],add=(d,ev,by,rv,n='')=>h.push({d,ev,by,rev:rv,note:n});
+    const pv=(prev||[]).map(([rv,a,b,n])=>({rv,sub:w(a),out:w(b),n}));
+    const first=pv[0]?pv[0].sub:(s.sub||w(-2));
+    add(addWD(first,-3),'Draft prepared',con,pv[0]?pv[0].rv:rev);
+    pv.forEach(p=>{add(p.sub,'Submitted',con,p.rv);add(addWD(p.sub,1),'Review started',ER,p.rv);add(p.out,'Revise and Resubmit (Code C)',ER,p.rv,p.n)});
+    if(s.sub){add(s.sub,'Submitted',con,rev);
+      if(status!=='Submitted'){add(addWD(s.sub,1),'Review started',ER,rev);
+        if(isAp(s))add(s.act,status+' ('+CODE[status]+')',ER,rev,note||'');
+        if(status==='Revise and Resubmit')add(s.ret,'Revise and Resubmit (Code C)',ER,rev,note||'')}}
+    s.hist=h;return s});
+  return S;
+}
+
+/* ---------- persistence ---------- */
+const KEY='submittal-impact-tracker.v1';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const load=()=>{try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&o.v===1&&Array.isArray(o.subs)&&o.set)return o}catch(e){}return null};
+
+/* ---------- calculations ---------- */
+function fcast(s){const st=S.set,dd=st.dd,nx=addWD(dd,1);
+  if(isAp(s))return{d:s.act||s.plan,b:'Actual approval date'};
+  if(okD(s.fc))return s.fc>dd?{d:s.fc,b:'Forecast entered by planner'}:{d:nx,b:'Entered forecast has passed – taken as next working day'};
+  if(s.status==='Revise and Resubmit'){const d=addWD(dd,+st.resub+ +st.review);return d>=s.plan?{d,b:`No forecast entered – resubmission ${st.resub} wd + review ${st.review} wd from data date`}:{d:s.plan,b:'Planned approval date'}}
+  if(s.status==='Draft'&&!s.sub){const d=addWD(dd,+st.review);return d>s.plan?{d,b:`Not yet submitted – data date + ${st.review} wd review period`}:{d:s.plan,b:'Planned approval date (not yet submitted)'}}
+  if(s.plan>dd)return{d:s.plan,b:'Planned approval date (no forecast entered)'};
+  return{d:nx,b:'Planned date passed, no forecast entered – next working day assumed (optimistic)'};
+}
+const actOf=id=>S.acts.find(a=>a.id===id);
+const msOf=id=>S.ms.find(m=>m.id===id);
+function an(s,a,fo){
+  const st=S.set,dd=st.dd,ap=fo?false:isAp(s),fc=fo?{d:fo,b:'What-if scenario date'}:fcast(s),f=fc.d,tf=+a.tf||0,d=wdb(a.req,f),m=msOf(a.ms),mid=m?m.id:'the linked milestone';
+  const r={s,a,m,f,fb:fc.b,d,ap,tf,lead:wdb(a.req,a.ps),latest:addWD(a.req,tf),reqEx:!ap&&dd>a.req,appr:!ap&&a.req>=dd&&wdb(dd,a.req)<=st.look,lowF:tf<=st.lowF,exp:0,rem:tf,mg:-d};
+  if(ap){if(d>0){r.lvl=1;r.tag='Approved late';r.why=`Approved ${fd(f)}, ${pl(d,'working day')} after the required date ${fd(a.req)} (${a.id} has ${tf} wd float). An overdue approval is not proof of a delay – confirm the actual start of ${a.id} in the next programme update before reporting any impact.`}
+    else{r.lvl=0;r.tag='Clear';r.why=`Approved ${fd(f)}, on or before the required date ${fd(a.req)}.`}}
+  else if(d>tf){r.lvl=4;r.tag='Milestone exposure';r.exp=d-tf;r.rem=tf-d;r.why=`Forecast approval ${fd(f)} is ${pl(d,'working day')} after the required date ${fd(a.req)}. ${a.id} has ${tf} wd total float, so ${pl(r.exp,'working day')} cannot be absorbed. ${mid} is potentially exposed by up to ${r.exp} wd unless the approval is recovered or the work is re-sequenced. This is a potential exposure, not a confirmed delay.`}
+  else if(d>0){r.lvl=3;r.tag='Float consumption';r.rem=tf-d;r.why=`Forecast approval ${fd(f)} is ${pl(d,'working day')} after the required date ${fd(a.req)}. This uses ${d} of ${tf} wd float on ${a.id}; ${r.rem} wd remain${r.rem===0?' – any further slip exposes '+mid:''}. Latest approval without milestone exposure: ${fd(r.latest)}.`}
+  else{const mg=-d;
+    if(r.appr||mg<=5||(r.lowF&&mg<=st.look)){r.lvl=2;r.tag='Watch';r.why=`Forecast approval ${fd(f)} is ${pl(mg,'working day')} ahead of the required date ${fd(a.req)}${r.appr?', which falls inside the '+st.look+' wd look-ahead':''}${r.lowF?'; '+a.id+' carries only '+tf+' wd float':''}. No exposure on the current forecast, but little margin.`}
+    else{r.lvl=0;r.tag='Clear';r.why=`Forecast approval ${fd(f)} is ${pl(mg,'working day')} ahead of the required date ${fd(a.req)}.`}}
+  r.crit=!ap&&(r.lvl>=3||tf<=0);
+  return r;
+}
+const allLinks=()=>S.subs.flatMap(s=>s.links.map(actOf).filter(Boolean).map(a=>an(s,a)));
+function msAn(LL){return S.ms.map(m=>{const ls=LL.filter(r=>r.a.ms===m.id&&!r.ap);const exp=Math.max(0,...ls.map(r=>r.exp));return{m,ls,exp,lvl:Math.max(0,...ls.map(r=>r.lvl)),fc:addWD(m.date,exp),drv:ls.filter(r=>r.lvl===4).sort((a,b)=>b.exp-a.exp),watch:ls.filter(r=>r.lvl===2||r.lvl===3).length}})}
+const linksOf=s=>L.filter(r=>r.s===s);
+const worst=s=>{const ls=linksOf(s);return ls.length?ls.reduce((a,b)=>b.lvl>a.lvl||(b.lvl===a.lvl&&b.d>a.d)?b:a):null};
+const critSub=s=>linksOf(s).some(r=>r.crit);
+const gov=a=>{const ls=L.filter(r=>r.a===a&&!r.ap);return ls.length?ls.reduce((x,y)=>y.lvl>x.lvl||(y.lvl===x.lvl&&y.d>x.d)?y:x):null};
+const sIdx=s=>S.subs.indexOf(s);
+
+/* ---------- overview ---------- */
+function kpis(){const c=st=>S.subs.filter(s=>s.status===st).length;
+  return{total:S.subs.length,appr:c('Approved')+c('Approved with Comments'),rev:c('Submitted')+c('Under Review'),ret:c('Revise and Resubmit'),od:S.subs.filter(odue).length,crit:S.subs.filter(critSub).length}}
+function rOverview(){
+  const k=kpis(),dd=S.set.dd,ex=L.filter(r=>r.lvl===4),fl=L.filter(r=>r.lvl===3),msx=M.filter(m=>m.exp>0);
+  const nEx=new Set(ex.map(r=>r.s)).size;
+  $('#headline').textContent=ex.length?`${pl(nEx,'pending approval')} may expose ${pl(msx.length,'milestone')}`:fl.length?`No milestone exposure – ${pl(new Set(fl.map(r=>r.s)).size,'approval')} consuming float`:'No schedule exposure on current approval forecasts';
+  $('#subline').textContent=`${pl(k.od,'document')} past planned approval date · ${pl(fl.length,'link')} consuming float · data date ${fd(dd)}, ${WEEKS[S.set.week].n} working week`;
+  const T=[['','Total submittals',k.total,'in register',''],['approved','Approved',k.appr,'incl. approved with comments',''],['review','Under review',k.rev,'submitted + under review',''],['returned','Returned for revision',k.ret,'Code C – awaiting resubmission',k.ret?'a':''],['overdue','Overdue',k.od,'past planned approval date',k.od?'a':''],['critical','Critical pending approvals',k.crit,'feed zero-float or exposed work',k.crit?'r':'']];
+  $('#kpis').innerHTML=T.map(([f,l,n,s,c])=>`<button class="kpi ${c}" data-a="flag" data-f="${f}"><span class="kl">${l}</span><b>${n}</b><span class="ks">${s}</span></button>`).join('');
+  const at=L.filter(r=>r.lvl>=3).sort((a,b)=>b.lvl-a.lvl||b.d-a.d);
+  const odNo=S.subs.filter(s=>odue(s)&&!linksOf(s).some(r=>r.lvl>=2));
+  $('#attn').innerHTML=(at.map(r=>`<li><div class="arow"><button class="lk" data-a="open" data-i="${sIdx(r.s)}">${esc(r.s.id)} → ${esc(r.a.id)}</button>${lvChip(r)}</div><div class="why">${esc(r.why)}</div></li>`).join('')+
+    (odNo.length?`<li><div class="arow"><b>${pl(odNo.length,'overdue document')} with no schedule exposure</b><span class="chip l1">Document KPI</span></div><div class="why">${odNo.map(s=>`<button class="lkb" data-a="open" data-i="${sIdx(s)}">${esc(s.id)}</button>`).join(', ')} – chase the reviewer; current forecasts do not reach the required dates of linked work${odNo.some(s=>!s.links.length)?' (or the document is not linked to the programme)':''}.</div></li>`:''))||'<li class="mute">Nothing needs attention on current forecasts.</li>';
+  const win=S.set.look*2;$('#upWin').textContent=win;
+  const up=L.filter(r=>!r.ap&&wdb(dd,r.a.req)<=win).sort((a,b)=>a.a.req<b.a.req?-1:a.a.req>b.a.req?1:b.lvl-a.lvl).slice(0,9);
+  $('#upcoming').innerHTML=up.map(r=>{const left=wdb(dd,r.a.req);return `<li class="up"><div class="dt">${fds(r.a.req)}<small>${r.reqEx?'passed':left===0?'today':left+' wd'}</small></div><div><button class="lk" data-a="open" data-i="${sIdx(r.s)}">${esc(r.s.id)}</button><div class="why">For ${esc(r.a.id)} · forecast ${fds(r.f)} · TF ${r.tf} wd</div></div>${r.reqEx?'<span class="chip l4">Required date exceeded</span>':lvChip(r)}</li>`}).join('')||'<li class="mute">No required approval dates in this window.</li>';
+  const cnt=ST.map(st=>[st,S.subs.filter(s=>s.status===st).length]),tot=S.subs.length||1;
+  $('#sbar').innerHTML=cnt.filter(c=>c[1]).map(([st,n])=>`<span style="width:${n/tot*100}%;background:${SC[st]}" title="${st}: ${n}"></span>`).join('');
+  $('#sleg').innerHTML=cnt.map(([st,n])=>`<div><i style="background:${SC[st]}"></i>${st}${CODE[st]?' <span class="mute small">'+CODE[st]+'</span>':''}<b>${n}</b></div>`).join('');
+  $('#msov').innerHTML=M.map(x=>`<div class="msr"><div><b>${esc(x.m.id)}</b> ${esc(x.m.name)}<div class="small mute">Planned ${fd(x.m.date)}${x.exp?' · potential '+fd(x.fc):''}</div></div><div>${x.exp?`<span class="chip l4">Exposed up to ${x.exp} wd</span>`:x.watch?`<span class="chip l${x.lvl}">${pl(x.watch,'link')} to watch</span>`:'<span class="chip l0">No exposure</span>'}</div></div>`).join('')||'<p class="mute">No milestones defined.</p>';
+}
+
+/* ---------- register ---------- */
+let sortK='id',sortD=1;
+const COLS=[['id','Submittal ID'],['title','Document title'],['disc','Discipline'],['type','Type'],['con','Contractor'],['sub','Submitted'],['plan','Planned approval'],['act','Actual approval'],['status','Status'],['rev','Rev'],['links','Linked activities'],['impact','Schedule impact']];
+function flagOk(f,s,w){switch(f){case'overdue':return odue(s);case'critical':return critSub(s);case'exposure':return!!w&&w.lvl===4;case'float':return!!w&&w.lvl>=3&&!w.ap;case'review':return s.status==='Submitted'||s.status==='Under Review';case'returned':return s.status==='Revise and Resubmit';case'approved':return isAp(s);case'unlinked':return!s.links.length;default:return true}}
+function rReg(){
+  const q=$('#fq').value.trim().toLowerCase(),fdsc=$('#fdisc').value,fst=$('#fst').value,ff=$('#fflag').value;
+  let rows=S.subs.map((s,i)=>({s,i,w:worst(s)})).filter(({s,w})=>(!q||[s.id,s.title,s.con,s.type,s.disc,s.links.join(' ')].join(' ').toLowerCase().includes(q))&&(!fdsc||s.disc===fdsc)&&(!fst||s.status===fst)&&flagOk(ff,s,w));
+  const key=r=>sortK==='impact'?(r.w?r.w.lvl*1000+r.w.d:-1e6):sortK==='links'?r.s.links.join():String(r.s[sortK]||'');
+  rows.sort((a,b)=>{const x=key(a),y=key(b);return(x>y?1:x<y?-1:0)*sortD});
+  $('#regCount').textContent=`${rows.length} of ${pl(S.subs.length,'submittal')} shown · select a row to open its workflow and impact`;
+  $('#regHead').innerHTML=COLS.map(([k,l])=>`<th class="s" data-a="sort" data-k="${k}" aria-sort="${sortK===k?(sortD>0?'ascending':'descending'):'none'}">${l}${sortK===k?(sortD>0?' ▲':' ▼'):''}</th>`).join('');
+  $('#regBody').innerHTML=rows.map(({s,i,w})=>`<tr class="rowlink" data-a="open" data-i="${i}" tabindex="0"><td class="nw"><b>${esc(s.id)}</b></td><td class="ttl">${esc(s.title)}</td><td>${esc(s.disc)}</td><td>${esc(s.type)}</td><td>${esc(s.con)}</td><td class="nw">${fd(s.sub)}</td><td class="nw">${fd(s.plan)}</td><td class="nw">${fd(s.act)}</td><td>${stChip(s.status)}${odue(s)?`<div class="od">Overdue ${wdb(s.plan,S.set.dd)} wd</div>`:''}</td><td>${esc(s.rev)}</td><td class="small">${esc(s.links.join(', '))||'—'}</td><td>${lvChip(w)}</td></tr>`).join('')||'<tr><td colspan="12" class="empty">No submittals match these filters.</td></tr>';
+}
+
+/* ---------- schedule impact ---------- */
+function rSched(){
+  const st=S.set,np=L.filter(r=>!r.ap);
+  const card=(t,arr,f,cls)=>`<div class="card"><h2>${t}<b class="${cls}">${arr.length}</b></h2><ul>${arr.slice(0,6).map(f).join('')||'<li class="mute">None</li>'}${arr.length>6?`<li class="mute">+ ${arr.length-6} more in the table below</li>`:''}</ul></div>`;
+  const li=r=>`<li><button class="lkb" data-a="open" data-i="${sIdx(r.s)}">${esc(r.s.id.split('-').slice(-2).join('-'))} → ${esc(r.a.id)}</button><span class="small mute">`;
+  $('#c4').innerHTML=
+    card('Required approval date exceeded',np.filter(r=>r.reqEx).sort((a,b)=>b.d-a.d),r=>li(r)+`req. ${fds(r.a.req)} · ${r.d} wd</span></li>`,'mute')+
+    card(`Approaching required date (${st.look} wd)`,np.filter(r=>r.appr).sort((a,b)=>a.a.req<b.a.req?-1:1),r=>li(r)+`${fds(r.a.req)} · ${wdb(st.dd,r.a.req)} wd left</span></li>`,'')+
+    card(`Low or zero float (≤ ${st.lowF} wd)`,np.filter(r=>r.lowF).sort((a,b)=>a.tf-b.tf),r=>li(r)+`TF ${r.tf} wd · ${esc(r.tag)}</span></li>`,'')+
+    card('Potentially affected milestones',M.filter(m=>m.exp>0||m.lvl>=3),m=>`<li><b>${esc(m.m.id)}</b><span class="small mute">${m.exp?'up to '+m.exp+' wd · '+fds(m.m.date)+' → '+fds(m.fc):'float being consumed'}</span></li>`,'');
+  const ls=[...L].sort((a,b)=>b.lvl-a.lvl||b.d-a.d);
+  $('#lnkT').innerHTML=`<thead><tr><th>Submittal</th><th>Activity</th><th>Planned start</th><th>Required approval</th><th>Forecast / actual approval</th><th class="num">Late vs required (wd)</th><th class="num">Total float (wd)</th><th class="num">Float left (wd)</th><th>Latest approval w/o milestone impact</th><th>Milestone</th><th>Assessment</th></tr></thead><tbody>`+
+    (ls.map(r=>`<tr><td class="nw"><button class="lkb" data-a="open" data-i="${sIdx(r.s)}">${esc(r.s.id)}</button><div class="small mute">${esc(r.s.status)}</div></td><td><b>${esc(r.a.id)}</b><div class="small mute">${esc(r.a.desc)}</div></td><td class="nw">${fd(r.a.ps)}</td><td class="nw">${fd(r.a.req)}</td><td class="nw">${fd(r.f)}<div class="small mute" style="white-space:normal;max-width:24ch">${esc(r.fb)}</div></td><td class="num">${r.d>0?'+'+r.d:r.d}</td><td class="num">${r.tf}</td><td class="num">${r.ap?'—':r.rem}</td><td class="nw">${r.ap?'—':fd(r.latest)}</td><td class="nw">${esc(r.a.ms||'—')}</td><td>${lvChip(r)}<div class="why">${esc(r.why)}</div></td></tr>`).join('')||'<tr><td colspan="11" class="empty">No submittals are linked to activities yet.</td></tr>')+'</tbody>';
+  const ds=S.acts.flatMap(a=>[a.req,a.ps,a.pf]).concat(L.map(r=>r.f),[st.dd]).filter(okD).sort(),t0=ds[0],t1=ds[ds.length-1],span=t0?Math.max(1,(P(t1)-P(t0))/864e5):1,X=d=>Math.min(100,Math.max(0,(P(d)-P(t0))/864e5/span*100));
+  $('#gRng').textContent=t0?`${fd(t0)} – ${fd(t1)}`:'';
+  $('#actT').innerHTML=`<thead><tr><th>Activity ID</th><th>Activity name</th><th>Start</th><th>Finish</th><th class="num">Total float</th><th>Req. approval</th><th class="num">Lead (wd)</th><th>Milestone</th><th>Linked submittals</th><th>Assessment</th><th class="gc">Gantt</th><th></th></tr></thead><tbody>`+
+    (S.acts.map((a,j)=>{const g=gov(a),ln=S.subs.filter(s=>s.links.includes(a.id)),cr=(+a.tf||0)<=0||(g&&g.lvl===4);return `<tr><td class="nw"><b>${esc(a.id)}</b></td><td>${esc(a.desc)}</td><td class="nw">${fd(a.ps)}</td><td class="nw">${fd(a.pf)}</td><td class="num">${esc(a.tf)}d</td><td class="nw">${fd(a.req)}</td><td class="num">${wdb(a.req,a.ps)}</td><td class="nw">${esc(a.ms||'—')}</td><td class="small">${ln.map(s=>esc(s.id)).join('<br>')||'—'}</td><td>${g?lvChip(g):ln.length?'<span class="chip l0">All approved</span>':'<span class="chip l1">No submittals</span>'}</td><td class="gc"><div class="gt"><i class="dl" style="left:${X(st.dd)}%"></i><b class="gb${cr?' cr':''}" style="left:${X(a.ps)}%;width:${Math.max(.8,X(a.pf)-X(a.ps))}%"></b><i class="rq" style="left:${X(a.req)}%"></i>${g?`<i class="fcm${g.d>0?' late':''}" style="left:${X(g.f)}%"></i>`:''}</div></td><td><button class="btn sm" data-a="editact" data-j="${j}">Edit</button></td></tr>`}).join('')||'<tr><td colspan="12" class="empty">No activities yet.</td></tr>')+'</tbody>';
+}
+
+/* ---------- dependency view ---------- */
+let depSel=null,dep={ch:[],s:[],a:[],m:[]};
+function rDep(){
+  const only=$('#dOnly').checked,mf=$('#dMs').value,mi=id=>{const k=S.ms.findIndex(m=>m.id===id);return k<0?99:k};
+  const ch=L.filter(r=>(!only||r.lvl>=1)&&(!mf||r.a.ms===mf)).sort((a,b)=>mi(a.a.ms)-mi(b.a.ms)||(a.a.id>b.a.id?1:a.a.id<b.a.id?-1:0)||b.lvl-a.lvl);
+  const ss=[],aa=[],mm=[];ch.forEach(r=>{if(!ss.includes(r.s))ss.push(r.s);if(!aa.includes(r.a))aa.push(r.a);if(r.m&&!mm.includes(r.m))mm.push(r.m)});
+  dep={ch,s:ss,a:aa,m:mm};
+  const g=$('#dg');
+  if(!ch.length){g.innerHTML='<p class="mute" style="grid-column:1/-1">No links match. Untick “Flagged links only” or choose another milestone.</p>';$('#expl').innerHTML='';return}
+  const valid=depSel&&(depSel[0]==='c'?+depSel.slice(1)<ch.length:depSel[0]==='s'?+depSel.slice(1)<ss.length:depSel[0]==='a'?+depSel.slice(1)<aa.length:+depSel.slice(1)<mm.length);
+  if(!valid){let b=0;ch.forEach((r,i)=>{if(r.lvl>ch[b].lvl)b=i});depSel='c'+b}
+  const hi=new Set(chainsFor(depSel));
+  const on=(t,i,test)=>ch.some((r,c)=>hi.has(c)&&test(r))?' on':'';
+  const lv=f=>Math.max(0,...ch.filter(f).map(r=>r.ap?r.lvl:r.lvl));
+  g.className='dg sel';
+  g.innerHTML='<svg id="dgs" aria-hidden="true"></svg>'+
+   `<div class="dcol"><h4>Submittal</h4>${ss.map((s,i)=>`<button class="node v${lv(r=>r.s===s)}${on('s',i,r=>r.s===s)}" data-a="dsel" data-n="s${i}"><b>${esc(s.id)}</b><span class="t">${esc(s.title)}</span><span class="small">${esc(s.status)} · Rev ${esc(s.rev)}</span></button>`).join('')}</div>`+
+   `<div class="dcol"><h4>Required approval</h4>${ch.map((r,c)=>`<button class="node v${r.lvl}${hi.has(c)?' on':''}" data-a="dsel" data-n="c${c}"><b>Req. ${fds(r.a.req)}</b><span>${r.ap?'Approved '+fds(r.f):'Forecast '+fds(r.f)}</span><br><span class="small">${r.d>0?r.d+' wd late':-r.d+' wd margin'}</span></button>`).join('')}</div>`+
+   `<div class="dcol"><h4>Linked activity</h4>${aa.map((a,i)=>`<button class="node v${lv(r=>r.a===a)}${on('a',i,r=>r.a===a)}" data-a="dsel" data-n="a${i}"><b>${esc(a.id)}</b><span class="t">${esc(a.desc)}</span><span class="small">TF ${esc(a.tf)} wd · start ${fds(a.ps)}</span></button>`).join('')}</div>`+
+   `<div class="dcol"><h4>Project milestone</h4>${mm.map((m,i)=>{const x=M.find(y=>y.m===m);return `<button class="node v${x&&x.exp?4:lv(r=>r.m===m)}${on('m',i,r=>r.m===m)}" data-a="dsel" data-n="m${i}"><b>${esc(m.id)}</b><span class="t">${esc(m.name)}</span><span class="small">${fds(m.date)}${x&&x.exp?' · exposed '+x.exp+' wd':''}</span></button>`}).join('')}</div>`;
+  const sel=[...hi].map(c=>ch[c]);
+  $('#expl').innerHTML=sel.map(r=>{const fl=[];
+    if(r.reqEx)fl.push(`Required approval date ${fd(r.a.req)} has passed and the document is not approved.`);
+    if(r.appr)fl.push(`Required approval date is within the ${S.set.look} wd look-ahead (${wdb(S.set.dd,r.a.req)} wd from the data date).`);
+    if(r.tf<=0)fl.push(`${r.a.id} has zero or negative float – it is on the critical path.`);else if(r.lowF)fl.push(`${r.a.id} has low float (${r.tf} wd, threshold ${S.set.lowF} wd).`);
+    if(r.exp)fl.push(`${r.m?r.m.id:'Milestone'} potential date ${fd(addWD(r.m?r.m.date:r.a.pf,r.exp))} (planned ${fd(r.m?r.m.date:'')}).`);
+    if(!r.ap&&odue(r.s))fl.push(`Document is ${wdb(r.s.plan,S.set.dd)} wd past its planned approval date ${fd(r.s.plan)}.`);
+    fl.push(`Required approval allows ${r.lead} wd lead time before planned start ${fd(r.a.ps)}. Forecast basis: ${r.fb}.`);
+    return `<div class="card"><div class="arow"><h3 style="font-size:16px">${esc(r.s.id)} → ${esc(r.a.id)} → ${esc(r.a.ms||'—')}</h3>${lvChip(r)}</div><p style="margin:8px 0 0">${esc(r.why)}</p><ul>${fl.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><div class="fr" style="justify-content:flex-start"><button class="btn sm" data-a="open" data-i="${sIdx(r.s)}">Open submittal</button><button class="btn sm" data-a="towhatif" data-i="${sIdx(r.s)}">Test in what-if</button></div></div>`}).join('');
+  requestAnimationFrame(drawDep);
+}
+function chainsFor(k){const t=k[0],i=+k.slice(1),{ch,s,a,m}=dep;return ch.map((r,c)=>c).filter(c=>{const r=ch[c];return t==='c'?c===i:t==='s'?r.s===s[i]:t==='a'?r.a===a[i]:r.m===m[i]})}
+function drawDep(){
+  const g=$('#dg'),sv=$('#dgs');if(!g||!sv||!dep.ch.length)return;
+  const R=g.getBoundingClientRect();if(!R.width)return;
+  sv.setAttribute('viewBox',`0 0 ${R.width} ${R.height}`);
+  const pt=(n,right)=>{const e=g.querySelector(`[data-n="${n}"]`);if(!e)return null;const b=e.getBoundingClientRect();return[(right?b.right:b.left)-R.left,b.top-R.top+b.height/2]};
+  const hi=new Set(chainsFor(depSel)),col=['var(--grn)','var(--gry)','var(--blue)','var(--amb)','var(--red)'],E=new Map();
+  dep.ch.forEach((r,c)=>{const si='s'+dep.s.indexOf(r.s),ai='a'+dep.a.indexOf(r.a),h=hi.has(c);
+    [[si,'c'+c],['c'+c,ai]].forEach(([x,y])=>E.set(x+'|'+y,{x,y,l:r.lvl,h}));
+    if(r.m){const k=ai+'|m'+dep.m.indexOf(r.m),o=E.get(k);E.set(k,{x:ai,y:'m'+dep.m.indexOf(r.m),l:Math.max(o?o.l:0,r.ap?0:r.lvl),h:(o&&o.h)||h})}});
+  sv.innerHTML=[...E.values()].sort((a,b)=>a.h-b.h).map(e=>{const p=pt(e.x,1),q=pt(e.y,0);if(!p||!q)return'';const dx=(q[0]-p[0])/2;return `<path d="M${p[0]},${p[1]} C${p[0]+dx},${p[1]} ${q[0]-dx},${q[1]} ${q[0]},${q[1]}" fill="none" style="stroke:${col[e.l]||col[0]};stroke-width:${e.h?3.5:1.5};opacity:${e.h?1:.3}"/>`}).join('');
+}
+const dro=new ResizeObserver(()=>{if(view==='dependency')drawDep()});dro.observe($('#dgw'));
+
+/* ---------- what-if ---------- */
+function wiOptions(){const sel=$('#wiSub'),v=sel.value;
+  const ls=S.subs.map((s,i)=>({s,i})).filter(x=>x.s.links.length).sort((a,b)=>isAp(a.s)-isAp(b.s)||(a.s.id>b.s.id?1:-1));
+  sel.innerHTML=ls.map(({s,i})=>`<option value="${i}">${esc(s.id)} – ${esc(s.title.slice(0,48))}${isAp(s)?' (approved)':''}</option>`).join('');
+  if(v&&ls.some(x=>String(x.i)===v))sel.value=v;
+}
+function wiCalc(){
+  const s=S.subs[+$('#wiSub').value],out=$('#wiOut');
+  if(!s){out.innerHTML='<p class="mute">No linked submittals to test. Link a submittal to an activity first.</p>';$('#wiBase').textContent='';return null}
+  const base=fcast(s),mode=$('input[name=wim]:checked').value;
+  $('#wiDL').hidden=mode!=='d';$('#wiTL').hidden=mode!=='t';
+  if(!okD($('#wiDate').value))$('#wiDate').value=base.d;
+  const n=Math.round(+$('#wiDays').value||0);
+  const sd=mode==='d'?addWD(base.d,n):$('#wiDate').value;
+  $('#wiBase').innerHTML=`Current ${isAp(s)?'actual':'forecast'} approval: <b>${fd(base.d)}</b><br>${esc(base.b)}`;
+  const acts=s.links.map(actOf).filter(Boolean),X=acts.map(a=>an(s,a,sd)),B=acts.map(a=>an(s,a,base.d));
+  const others=L.filter(r=>r.s!==s),latest=acts.map(a=>addWD(a.req,+a.tf||0)).sort()[0];
+  const mss=[...new Set(acts.map(a=>a.ms).filter(Boolean))].map(id=>{const m=msOf(id);if(!m)return null;const o=others.filter(r=>r.a.ms===id&&!r.ap).map(r=>r.exp),bx=Math.max(0,...o,...B.filter(r=>r.a.ms===id).map(r=>r.exp)),sx=Math.max(0,...o,...X.filter(r=>r.a.ms===id).map(r=>r.exp)),own=Math.max(0,...X.filter(r=>r.a.ms===id).map(r=>r.exp));return{m,bx,sx,own}}).filter(Boolean);
+  const exceed=X.filter(r=>r.exp>0),cons=X.filter(r=>r.d>0&&r.exp===0),hit=mss.filter(x=>x.sx>x.bx);
+  const shift=wdb(base.d,sd);
+  let head=`Approval on ${fd(sd)} (${shift>=0?shift+' wd later than':(-shift)+' wd earlier than'} the current ${isAp(s)?'actual':'forecast'} date): `;
+  head+=exceed.length?`${pl(exceed.length,'linked activity')} would exceed float${hit.length?' and '+hit.map(x=>x.m.id).join(', ')+' may move by up to '+Math.max(...hit.map(x=>x.sx-x.bx))+' wd':' – the milestone is already driven by a larger exposure elsewhere'}.`:cons.length?`the delay is absorbed by available float on ${pl(cons.length,'activity')}; no milestone exposure.`:'no linked activity is affected.';
+  out.innerHTML=`<div class="res">${esc(head)}</div>
+  <div class="facts"><div><span>Scenario approval</span><b>${fd(sd)}</b></div><div><span>Latest approval without milestone exposure</span><b>${fd(latest)}</b></div><div><span>Further slip absorbable from current date</span><b>${Math.max(0,wdb(base.d,latest))} wd</b></div></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Activity</th><th>Required approval</th><th class="num">Late vs required</th><th class="num">Total float</th><th class="num">Float left</th><th>Absorbed by float?</th><th>Milestone</th><th class="num">Milestone exposure</th></tr></thead><tbody>${X.map(r=>`<tr><td><b>${esc(r.a.id)}</b><div class="small mute">${esc(r.a.desc)}</div></td><td class="nw">${fd(r.a.req)}</td><td class="num">${r.d>0?'+'+r.d:r.d} wd</td><td class="num">${r.tf} wd</td><td class="num">${r.rem} wd</td><td>${r.d<=0?'<span class="chip l0">Not needed</span>':r.exp?'<span class="chip l4">No – exceeds by '+r.exp+' wd</span>':'<span class="chip l3">Yes</span>'}</td><td class="nw">${esc(r.a.ms||'—')}</td><td class="num">${r.exp} wd</td></tr>`).join('')}</tbody></table></div>
+  <h3 class="sec" style="font-size:15px">Milestone outcome</h3>
+  <div class="scroll"><table class="stack"><thead><tr><th>Milestone</th><th>Planned</th><th class="num">Current exposure</th><th class="num">Scenario exposure</th><th>Potential date</th><th>Effect</th></tr></thead><tbody>${mss.map(x=>`<tr><td><b>${esc(x.m.id)}</b> ${esc(x.m.name)}</td><td class="nw">${fd(x.m.date)}</td><td class="num">${x.bx} wd</td><td class="num">${x.sx} wd</td><td class="nw">${fd(addWD(x.m.date,x.sx))}</td><td>${x.sx>x.bx?'<span class="chip l4">May be affected</span>':x.own>0?'<span class="chip l3">Driven elsewhere</span>':'<span class="chip l0">Not affected</span>'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Linked activities have no milestone assigned.</td></tr>'}</tbody></table></div>
+  <ul class="asm"><li>Working days use the ${WEEKS[S.set.week].n} week${hol().size?' less '+pl(hol().size,'listed holiday'):''}.</li><li>Lateness beyond the required approval date is assumed to delay the activity's start day-for-day; total float absorbs it first.</li><li>Milestone exposure = lateness − total float of the linked activity. Exposures from different activities are not added; the worst path governs. Confirm in the P6 programme before reporting.</li><li>Other submittals keep their current forecasts.</li></ul>`;
+  $('#wiSave').hidden=isAp(s);
+  return{s,sd};
+}
+
+/* ---------- report ---------- */
+function actionsList(){const A=[],dd=S.set.dd;
+  L.filter(r=>r.lvl===4).sort((a,b)=>b.exp-a.exp).forEach(r=>A.push([1,`Escalate ${r.s.id} with the ${ER}: request priority review or a Code B release for ${r.a.id}, and prepare recovery options for ${r.m?r.m.id:'the milestone'} (re-sequencing, added resources, partial approval). Potential exposure ${r.exp} wd.`]));
+  L.filter(r=>r.lvl===3).forEach(r=>A.push([2,`Agree review completion of ${r.s.id} no later than ${fd(r.latest)} – the float-exhaustion date for ${r.a.id} – and track it weekly.`]));
+  S.subs.filter(s=>s.status==='Revise and Resubmit').forEach(s=>A.push([2,`${s.con} to resubmit ${s.id} Rev ${nextRev(s.rev)} addressing the Code C comments${okD(s.fc)?' – approval forecast '+fd(s.fc):' by '+fd(addWD(dd,+S.set.resub))}.`]));
+  L.filter(r=>r.lvl===2&&r.tf<=0).forEach(r=>A.push([2,`${r.a.id} is on the critical path (TF ${r.tf} wd): hold the review of ${r.s.id} to its planned date ${fd(r.s.plan)}.`]));
+  S.subs.filter(s=>odue(s)&&s.links.length&&!linksOf(s).some(r=>r.lvl>=2)).forEach(s=>A.push([3,`Chase the review outcome for ${s.id} (${wdb(s.plan,dd)} wd overdue). Current forecast shows no schedule exposure – report as a document KPI only.`]));
+  S.subs.filter(s=>!s.links.length&&!isAp(s)).forEach(s=>A.push([3,`Link ${s.id} to programme activities, or record that it has no construction dependency.`]));
+  L.filter(r=>r.lvl===1).forEach(r=>A.push([3,`Confirm the actual start of ${r.a.id} in the next programme update before reporting any delay against ${r.s.id} (approved ${r.d} wd after the required date).`]));
+  return A.sort((a,b)=>a[0]-b[0]).map(a=>a[1]);
+}
+function repData(){const k=kpis(),dd=S.set.dd;
+  return{k,dd,crit:S.subs.filter(critSub).map(s=>({s,w:worst(s)})).sort((a,b)=>b.w.lvl-a.w.lvl||b.w.d-a.w.d),
+    od:S.subs.filter(odue).map(s=>({s,n:wdb(s.plan,dd),w:worst(s)})).sort((a,b)=>b.n-a.n),
+    acts:S.acts.map(a=>({a,g:gov(a)})).filter(x=>x.g&&x.g.lvl>=2).sort((a,b)=>b.g.lvl-a.g.lvl||b.g.d-a.g.d),
+    ms:M,act:actionsList()}}
+function repHTML(){const R=repData(),k=R.k,t=(h,rows,n)=>`<div class="scroll"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="${n}" class="empty">None</td></tr>`}</tbody></table></div>`;
+  return `<h2>Submittal &amp; schedule impact report</h2><p class="mute">${esc(S.set.project)} · data date ${fd(R.dd)} · ${WEEKS[S.set.week].n} working week</p>
+  <h3>Summary</h3><p>${k.total} submittals: ${k.appr} approved, ${k.rev} submitted or under review, ${k.ret} returned for revision. <b>${k.od}</b> past planned approval date; <b>${k.crit}</b> critical pending approvals. ${R.ms.filter(m=>m.exp>0).length?`<b>${pl(R.ms.filter(m=>m.exp>0).length,'milestone')}</b> potentially exposed.`:'No milestone exposure on current forecasts.'}</p>
+  <h3>Potential milestone exposure</h3>${t(['Milestone','Planned','Potential date','Exposure','Driving submittals'],R.ms.map(x=>`<tr><td><b>${esc(x.m.id)}</b> ${esc(x.m.name)}</td><td class="nw">${fd(x.m.date)}</td><td class="nw">${x.exp?fd(x.fc):'—'}</td><td class="num">${x.exp} wd</td><td>${x.drv.map(r=>esc(r.s.id)+' via '+esc(r.a.id)).join('<br>')||'—'}</td></tr>`).join(''),5)}
+  <h3>Outstanding critical submittals</h3>${t(['Submittal','Title','Status','Rev','Planned approval','Forecast','Assessment'],R.crit.map(({s,w})=>`<tr><td class="nw"><b>${esc(s.id)}</b></td><td>${esc(s.title)}</td><td>${esc(s.status)}</td><td>${esc(s.rev)}</td><td class="nw">${fd(s.plan)}</td><td class="nw">${fd(w.f)}</td><td>${esc(w.tag)} – ${esc(w.a.id)} (TF ${w.tf} wd)</td></tr>`).join(''),7)}
+  <h3>Overdue approvals</h3>${t(['Submittal','Contractor','Status','Planned approval','Overdue','Schedule effect'],R.od.map(({s,n,w})=>`<tr><td class="nw"><b>${esc(s.id)}</b></td><td>${esc(s.con)}</td><td>${esc(s.status)}</td><td class="nw">${fd(s.plan)}</td><td class="num">${n} wd</td><td>${w?esc(w.tag):'Not linked to programme'}</td></tr>`).join(''),6)}
+  <h3>Activities requiring attention</h3>${t(['Activity','Planned start','Required approval','Total float','Governing submittal','Assessment'],R.acts.map(({a,g})=>`<tr><td><b>${esc(a.id)}</b> ${esc(a.desc)}</td><td class="nw">${fd(a.ps)}</td><td class="nw">${fd(a.req)}</td><td class="num">${esc(a.tf)} wd</td><td class="nw">${esc(g.s.id)}</td><td>${esc(g.tag)}${g.d>0?' (+'+g.d+' wd)':''}</td></tr>`).join(''),6)}
+  <h3>Recommended follow-up actions</h3>${R.act.length?`<ol>${R.act.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`:'<p class="mute">No actions required.</p>'}
+  <h3>Basis of assessment</h3><p class="small mute">Working-day calculations on a ${WEEKS[S.set.week].n} week${hol().size?' excluding '+pl(hol().size,'listed holiday'):''}. Required approval date = latest approval that still allows the planned start, including lead time. Lateness beyond it is absorbed first by the activity's total float; any remainder is reported as potential milestone exposure, not as a confirmed delay. Where no forecast is entered, overdue reviews are assumed to close on the next working day and returned submittals to need ${S.set.resub} wd resubmission plus ${S.set.review} wd review. Results should be confirmed against the current P6 programme.</p>`;
+}
+function repText(){const R=repData(),k=R.k,o=[];
+  o.push('SUBMITTAL & SCHEDULE IMPACT REPORT',S.set.project,'Data date: '+fd(R.dd),'');
+  o.push(`SUMMARY: ${k.total} submittals | ${k.appr} approved | ${k.rev} under review | ${k.ret} returned | ${k.od} overdue | ${k.crit} critical pending`,'');
+  o.push('POTENTIAL MILESTONE EXPOSURE');R.ms.forEach(x=>o.push(`- ${x.m.id} ${x.m.name}: planned ${fd(x.m.date)}${x.exp?`, potential ${fd(x.fc)} (+${x.exp} wd) – driven by ${x.drv.map(r=>r.s.id).join(', ')}`:', no exposure'}`));
+  o.push('','OUTSTANDING CRITICAL SUBMITTALS');R.crit.forEach(({s,w})=>o.push(`- ${s.id} ${s.title} [${s.status}, Rev ${s.rev}] forecast ${fd(w.f)} – ${w.tag} on ${w.a.id}`));if(!R.crit.length)o.push('- None');
+  o.push('','OVERDUE APPROVALS');R.od.forEach(({s,n,w})=>o.push(`- ${s.id} (${s.con}) ${n} wd overdue – ${w?w.tag:'not linked'}`));if(!R.od.length)o.push('- None');
+  o.push('','ACTIVITIES REQUIRING ATTENTION');R.acts.forEach(({a,g})=>o.push(`- ${a.id} ${a.desc}: req. approval ${fd(a.req)}, TF ${a.tf} wd – ${g.tag} (${g.s.id})`));if(!R.acts.length)o.push('- None');
+  o.push('','RECOMMENDED ACTIONS');R.act.forEach((x,i)=>o.push(`${i+1}. ${x}`));
+  return o.join('\n');
+}
+function rRep(){$('#rep').innerHTML=repHTML()}
+const csv=()=>{const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';return[['Submittal ID','Document Title','Discipline','Document Type','Responsible Contractor','Submission Date','Planned Approval Date','Actual Approval Date','Forecast Approval Date','Current Status','Revision','Linked Activities','Overdue (wd)','Schedule Impact']].concat(S.subs.map(s=>{const w=worst(s);return[s.id,s.title,s.disc,s.type,s.con,s.sub,s.plan,s.act,fcast(s).d,s.status,s.rev,s.links.join('; '),odue(s)?wdb(s.plan,S.set.dd):'',w?w.tag:'Not linked']})).map(r=>r.map(q).join(',')).join('\r\n')};
+
+/* ---------- settings ---------- */
+function rSetForm(){const f=$('#setF');['project','week','review','resub','look','lowF','hol'].forEach(n=>{if(document.activeElement!==f.elements[n])f.elements[n].value=S.set[n]})}
+function rMs(){$('#msT').innerHTML=`<thead><tr><th>Milestone ID</th><th>Name</th><th>Planned date</th><th class="num">Linked activities</th><th></th></tr></thead><tbody>${S.ms.map((m,i)=>`<tr><td style="width:150px"><input data-mi="${i}" data-f="id" value="${esc(m.id)}" aria-label="Milestone ID"></td><td><input data-mi="${i}" data-f="name" value="${esc(m.name)}" aria-label="Milestone name"></td><td style="width:180px"><input type="date" data-mi="${i}" data-f="date" value="${esc(m.date)}" aria-label="Planned date"></td><td class="num">${S.acts.filter(a=>a.ms===m.id).length}</td><td><button class="btn sm warn" data-a="delms" data-i="${i}">Delete</button></td></tr>`).join('')}</tbody>`}
+
+/* ---------- modal: submittal detail ---------- */
+const ov=$('#ov'),mod=$('#mod');let openI=null,wfAct=null,lastFocus=null;
+function modal(html){if(ov.hidden)lastFocus=document.activeElement;mod.innerHTML=html;ov.hidden=false;document.body.style.overflow='hidden';const f=mod.querySelector('[data-autof]')||mod.querySelector('h2');if(f){f.tabIndex=-1;f.focus({preventScroll:true})}}
+function closeM(){ov.hidden=true;mod.innerHTML='';openI=null;wfAct=null;document.body.style.overflow='';if(lastFocus&&lastFocus.focus)lastFocus.focus()}
+function outst(s){const a=[],dd=S.set.dd;
+  if(s.status==='Draft')a.push(`${s.con}: submit Rev ${s.rev}${s.plan?' in time for planned approval '+fd(s.plan):''}.`);
+  if(s.status==='Submitted')a.push(`${ER}: register the submission and start review.`);
+  if(s.status==='Under Review')a.push(`${ER}: issue the review outcome by ${fd(s.plan)}${odue(s)?` – now ${wdb(s.plan,dd)} wd overdue`:''}.`);
+  if(s.status==='Revise and Resubmit')a.push(`${s.con}: address the Code C comments and resubmit Rev ${nextRev(s.rev)}.`);
+  if(s.status==='Approved with Comments')a.push(`${s.con}: incorporate the comments in the next issue (work may proceed).`);
+  if(!s.links.length&&!isAp(s))a.push('Planner: link this submittal to programme activities, or record that it has no construction dependency.');
+  linksOf(s).filter(r=>r.lvl>=3).forEach(r=>a.push(`Planner: ${r.tag.toLowerCase()} on ${r.a.id} – latest approval without milestone exposure is ${fd(r.latest)}.`));
+  linksOf(s).filter(r=>r.lvl===1).forEach(r=>a.push(`Planner: confirm the actual start of ${r.a.id} before reporting any delay.`));
+  return a}
+function wfButtons(s){const b=[];
+  if(s.status==='Draft')b.push(['submit','Submit to Engineer']);
+  if(s.status==='Submitted')b.push(['review','Start review']);
+  if(s.status==='Submitted'||s.status==='Under Review')b.push(['outcome','Record review outcome']);
+  if(s.status==='Revise and Resubmit')b.push(['resubmit','Resubmit Rev '+nextRev(s.rev)]);
+  b.push(['note','Add comment']);return b}
+function wfFields(s,a){const dd=S.set.dd,R=S.set.review;
+  if(a==='submit')return `<label class="f">Submission date<input type="date" name="d" value="${dd}" required></label><label class="f">Planned approval date<input type="date" name="plan" value="${esc(mx(s.plan||'',addWD(dd,R)))}" required></label>`;
+  if(a==='review')return `<label class="f">Review start date<input type="date" name="d" value="${dd}" required></label><label class="f">Reviewer<input name="by" value="${esc(ER)}"></label>`;
+  if(a==='outcome')return `<label class="f">Outcome<select name="o"><option>Approved</option><option>Approved with Comments</option><option>Revise and Resubmit</option></select></label><label class="f">Review date<input type="date" name="d" value="${dd}" required></label><label class="f">Reviewer<input name="by" value="${esc(ER)}"></label><label class="f wide">Review comments<textarea name="n" placeholder="Key comments for the record"></textarea></label>`;
+  if(a==='resubmit')return `<label class="f">New revision<input name="rev" value="${esc(nextRev(s.rev))}" required></label><label class="f">Resubmission date<input type="date" name="d" value="${dd}" required></label><label class="f">Planned approval date<input type="date" name="plan" value="${addWD(dd,R)}" required></label><label class="f wide">Response to comments<textarea name="n"></textarea></label>`;
+  return `<label class="f">Date<input type="date" name="d" value="${dd}" required></label><label class="f">By<input name="by" value="Planning"></label><label class="f wide">Comment<textarea name="n" required></textarea></label>`}
+function openSub(i){openI=i;const s=S.subs[i];if(!s){closeM();return}
+  const fc=fcast(s),ls=linksOf(s),stg=['Draft','Submitted','Under Review'],ix=stg.indexOf(s.status),cur=ix<0?3:ix;
+  const steps=['Draft','Submitted','Under Review',ix<0?s.status+' ('+CODE[s.status]+')':'Outcome'].map((t,k)=>`<li class="${k<cur?'done':k===cur?(ix<0?'done cur':'cur'):''}${k===3&&s.status==='Revise and Resubmit'?' bad':''}">${esc(t)}</li>`).join('');
+  const hist=[...s.hist].sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+  modal(`<div class="mh"><div><div class="id">${esc(s.id)} · Rev ${esc(s.rev)} · ${esc(s.disc)}</div><h2 id="mt">${esc(s.title)}</h2></div><div class="fr" style="margin:0"><button class="btn sm" data-a="editsub" data-i="${i}">Edit record</button><button class="btn sm" data-a="close" aria-label="Close">Close</button></div></div>
+  <ol class="steps">${steps}</ol>
+  <div class="kv"><div><span>Status</span>${stChip(s.status)}</div><div><span>Document type</span>${esc(s.type)}</div><div><span>Responsible contractor</span>${esc(s.con)}</div><div><span>Submission date</span>${fd(s.sub)}</div><div><span>Planned approval</span>${fd(s.plan)}${odue(s)?` <span class="chip l4">Overdue ${wdb(s.plan,S.set.dd)} wd</span>`:''}</div><div><span>Actual approval</span>${fd(s.act)}</div><div><span>${isAp(s)?'Approval date used':'Forecast approval'}</span><b>${fd(fc.d)}</b><div class="small mute">${esc(fc.b)}</div></div></div>
+  <div class="box"><h3>Outstanding actions</h3><ul>${outst(s).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>None – approval closed out.</li>'}</ul></div>
+  <div class="box"><h3>Workflow</h3><div class="wfb">${wfButtons(s).map(([k,l])=>`<button class="btn sm${wfAct===k?' pri':''}" data-a="wf" data-k="${k}">${esc(l)}</button>`).join('')}</div>
+  ${wfAct?`<form id="wfF" class="fg" autocomplete="off">${wfFields(s,wfAct)}<div class="wide err" id="wfE"></div><div class="wide fr" style="margin:0"><button type="button" class="btn" data-a="wf" data-k="">Cancel</button><button class="btn pri" type="submit">Save</button></div></form>`:''}
+  ${!isAp(s)?`<form id="fcF" class="fg" style="margin-top:10px" autocomplete="off"><label class="f">Forecast approval date (planner)<input type="date" name="fc" value="${esc(s.fc)}"></label><div class="fr" style="align-self:end;margin:0;justify-content:flex-start"><button class="btn sm" type="submit">Update forecast</button>${s.fc?'<button class="btn sm" type="button" data-a="clrfc">Clear</button>':''}</div></form>`:''}</div>
+  <div class="box"><h3>Linked activities and schedule impact</h3>${ls.length?`<div class="scroll"><table class="stack"><thead><tr><th>Activity</th><th>Planned start</th><th>Required approval</th><th class="num">Late (wd)</th><th class="num">TF (wd)</th><th>Milestone</th><th>Assessment</th></tr></thead><tbody>${ls.map(r=>`<tr><td><b>${esc(r.a.id)}</b><div class="small mute">${esc(r.a.desc)}</div></td><td class="nw">${fd(r.a.ps)}</td><td class="nw">${fd(r.a.req)}</td><td class="num">${r.d>0?'+'+r.d:r.d}</td><td class="num">${r.tf}</td><td>${esc(r.a.ms||'—')}</td><td>${lvChip(r)}<div class="why">${esc(r.why)}</div></td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">Not linked to any programme activity. Use “Edit record” to link activities.</p>'}</div>
+  <div class="box"><h3>Review history</h3><ul class="hist">${hist.map(h=>`<li><div class="hd">${fd(h.d)}</div><div><b>${esc(h.ev)}</b> <span class="mute small">Rev ${esc(h.rev)} · ${esc(h.by)}</span>${h.note?`<div class="hn">${esc(h.note)}</div>`:''}</div></li>`).join('')||'<li class="mute">No history.</li>'}</ul></div>`);
+}
+function wfSave(s,a,f){const g=n=>(f.elements[n]?f.elements[n].value:'').trim(),d=g('d');
+  if(!okD(d))return 'Enter a valid date.';
+  const H=(ev,by,n,rev)=>s.hist.push({d,ev,by:by||'',rev:rev||s.rev,note:n||''});
+  if(a==='submit'){if(!okD(g('plan')))return 'Enter the planned approval date.';if(g('plan')<d)return 'Planned approval cannot be before submission.';s.sub=d;s.plan=g('plan');s.status='Submitted';H('Submitted',s.con)}
+  else if(a==='review'){if(s.sub&&d<s.sub)return 'Review cannot start before submission.';s.status='Under Review';H('Review started',g('by')||ER)}
+  else if(a==='outcome'){const o=g('o');if(s.sub&&d<s.sub)return 'Review date cannot be before submission.';if(o==='Revise and Resubmit'&&!g('n'))return 'Record the reason for Code C.';s.status=o;s.fc='';if(o==='Revise and Resubmit'){s.ret=d;s.act=''}else s.act=d;H(o+' ('+CODE[o]+')',g('by')||ER,g('n'))}
+  else if(a==='resubmit'){if(!g('rev'))return 'Enter the new revision.';if(!okD(g('plan'))||g('plan')<d)return 'Planned approval must be on or after resubmission.';s.rev=g('rev');s.sub=d;s.plan=g('plan');s.status='Submitted';s.act='';s.ret='';s.fc='';H('Resubmitted',s.con,g('n'))}
+  else{if(!g('n'))return 'Enter a comment.';H('Comment',g('by'),g('n'))}
+  return null}
+
+/* ---------- modal: edit / new submittal ---------- */
+function subForm(i){const n=i==null,s=n?{id:'',title:'',disc:'Signalling',type:'Design Drawing',con:'',sub:'',plan:addWD(S.set.dd,+S.set.review),act:'',status:'Draft',rev:'A',fc:'',links:[]}:S.subs[i];
+  const cons=[...new Set(S.subs.map(x=>x.con))];
+  const grp=S.ms.map(m=>m.id).concat(['']).map(mid=>{const as=S.acts.filter(a=>(a.ms||'')===mid);return as.length?`<div style="grid-column:1/-1;font-size:12px;font-weight:700;color:var(--mute);margin-top:6px">${esc(mid||'No milestone')}</div>`+as.map(a=>`<label><input type="checkbox" name="links" value="${esc(a.id)}"${s.links.includes(a.id)?' checked':''}><span><b>${esc(a.id)}</b> ${esc(a.desc)} <span class="mute small">· req. ${fds(a.req)} · TF ${esc(a.tf)}</span></span></label>`).join(''):''}).join('');
+  modal(`<div class="mh"><h2 id="mt">${n?'New submittal':'Edit '+esc(s.id)}</h2><button class="btn sm" data-a="${n?'close':'back'}" data-i="${n?'':i}">${n?'Close':'Back'}</button></div>
+  <form id="sF" class="fg" autocomplete="off" data-i="${n?'':i}">
+  <label class="f">Submittal ID<input name="id" value="${esc(s.id)}" required placeholder="L2E-P3-SG-DD-0350" data-autof></label>
+  <label class="f">Revision<input name="rev" value="${esc(s.rev)}" required></label>
+  <label class="f wide">Document title<input name="title" value="${esc(s.title)}" required></label>
+  <label class="f">Discipline<select name="disc">${DISC.map(d=>`<option${d===s.disc?' selected':''}>${d}</option>`).join('')}</select></label>
+  <label class="f">Document type<select name="type">${[...new Set(TYPES.concat(s.type))].map(d=>`<option${d===s.type?' selected':''}>${esc(d)}</option>`).join('')}</select></label>
+  <label class="f">Responsible contractor<input name="con" value="${esc(s.con)}" list="conL" required><datalist id="conL">${cons.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>
+  <label class="f">Current status<select name="status">${ST.map(x=>`<option${x===s.status?' selected':''}>${x}</option>`).join('')}</select></label>
+  <label class="f">Submission date<input type="date" name="sub" value="${esc(s.sub)}"></label>
+  <label class="f">Planned approval date<input type="date" name="plan" value="${esc(s.plan)}" required></label>
+  <label class="f">Actual approval date<input type="date" name="act" value="${esc(s.act)}"></label>
+  <label class="f">Forecast approval date<input type="date" name="fc" value="${esc(s.fc)}"></label>
+  <fieldset class="wide" style="border:1px solid var(--line);border-radius:10px;padding:10px"><legend class="small mute" style="font-weight:600;padding:0 6px">Linked schedule activities</legend><div class="lchk">${grp||'<span class="mute">No activities defined yet.</span>'}</div></fieldset>
+  <div class="wide err" id="sE"></div>
+  <div class="wide fr">${n?'':`<button type="button" class="btn warn sp" data-a="delsub" data-i="${i}">Delete submittal</button>`}<button type="button" class="btn" data-a="${n?'close':'back'}" data-i="${n?'':i}">Cancel</button><button class="btn pri" type="submit">${n?'Add submittal':'Save changes'}</button></div></form>`);
+}
+function subSave(f){const i=f.dataset.i===''?null:+f.dataset.i,g=n=>f.elements[n].value.trim(),E=m=>{$('#sE').textContent=m;return false};
+  const o={id:g('id'),rev:g('rev'),title:g('title'),disc:g('disc'),type:g('type'),con:g('con'),status:g('status'),sub:g('sub'),plan:g('plan'),act:g('act'),fc:g('fc'),links:$$('input[name=links]:checked',f).map(x=>x.value)};
+  if(!o.id||!o.title||!o.con||!o.rev)return E('ID, title, contractor and revision are required.');
+  if(S.subs.some((x,k)=>x.id===o.id&&k!==i))return E('That submittal ID already exists.');
+  if(!okD(o.plan))return E('Planned approval date is required.');
+  if(o.status!=='Draft'&&!okD(o.sub))return E('A submitted document needs a submission date.');
+  if(isAp(o)&&!okD(o.act))return E('Enter the actual approval date for an approved status.');
+  if(!isAp(o))o.act='';else o.fc='';
+  if(okD(o.sub)&&o.plan<o.sub)return E('Planned approval cannot be before submission.');
+  const dd=S.set.dd;
+  if(i==null){o.ret='';o.notes='';o.hist=[{d:dd,ev:'Record created',by:'Document control',rev:o.rev,note:''}];if(okD(o.sub))o.hist.push({d:o.sub,ev:'Submitted',by:o.con,rev:o.rev,note:''});if(isAp(o))o.hist.push({d:o.act,ev:o.status+' ('+CODE[o.status]+')',by:ER,rev:o.rev,note:''});S.subs.push(o);i=S.subs.length-1}
+  else{const s=S.subs[i];if(s.status!==o.status)s.hist.push({d:dd,ev:`Status changed from ${s.status} to ${o.status} (register edit)`,by:'Document control',rev:o.rev,note:''});if(s.rev!==o.rev)s.hist.push({d:dd,ev:`Revision changed from ${s.rev} to ${o.rev}`,by:'Document control',rev:o.rev,note:''});if(o.status==='Revise and Resubmit'&&!s.ret)o.ret=dd;Object.assign(s,o)}
+  commit();openSub(i);toast('Submittal saved');return true}
+
+/* ---------- modal: activity ---------- */
+function actForm(j){const n=j==null,a=n?{id:'',desc:'',ps:addWD(S.set.dd,20),pf:addWD(S.set.dd,40),tf:5,req:addWD(S.set.dd,10),ms:S.ms[0]?S.ms[0].id:''}:S.acts[j];
+  modal(`<div class="mh"><h2 id="mt">${n?'Add programme activity':'Edit activity '+esc(a.id)}</h2><button class="btn sm" data-a="close">Close</button></div>
+  <form id="aF" class="fg" data-j="${n?'':j}" autocomplete="off">
+  <label class="f">Activity ID<input name="id" value="${esc(a.id)}" required data-autof></label>
+  <label class="f">Milestone<select name="ms"><option value="">None</option>${S.ms.map(m=>`<option value="${esc(m.id)}"${m.id===a.ms?' selected':''}>${esc(m.id)} – ${esc(m.name)}</option>`).join('')}</select></label>
+  <label class="f wide">Activity description<input name="desc" value="${esc(a.desc)}" required></label>
+  <label class="f">Planned start<input type="date" name="ps" value="${esc(a.ps)}" required></label>
+  <label class="f">Planned finish<input type="date" name="pf" value="${esc(a.pf)}" required></label>
+  <label class="f">Total float (working days)<input type="number" step="1" name="tf" value="${esc(a.tf)}" required></label>
+  <label class="f">Required approval date<input type="date" name="req" value="${esc(a.req)}" required></label>
+  <label class="f">Lead time before start (wd)<input type="number" min="0" step="1" name="lead" value="${wdb(a.req,a.ps)}"></label>
+  <p class="wide small mute" style="margin:0">Required approval date = planned start minus procurement / mobilisation lead time. Changing the lead time recalculates it.</p>
+  <div class="wide err" id="aE"></div>
+  <div class="wide fr">${n?'':`<button type="button" class="btn warn sp" data-a="delact" data-j="${j}">Delete activity</button>`}<button type="button" class="btn" data-a="close">Cancel</button><button class="btn pri" type="submit">${n?'Add activity':'Save'}</button></div></form>`);
+}
+function actSave(f){const j=f.dataset.j===''?null:+f.dataset.j,g=n=>f.elements[n].value.trim(),E=m=>{$('#aE').textContent=m};
+  const o={id:g('id'),desc:g('desc'),ps:g('ps'),pf:g('pf'),tf:Math.round(+g('tf')),req:g('req'),ms:g('ms')};
+  if(!o.id||!o.desc)return E('ID and description are required.');
+  if(S.acts.some((x,k)=>x.id===o.id&&k!==j))return E('That activity ID already exists.');
+  if(![o.ps,o.pf,o.req].every(okD))return E('Planned start, finish and required approval dates are required.');
+  if(o.pf<o.ps)return E('Planned finish cannot be before planned start.');
+  if(!Number.isFinite(o.tf))return E('Total float must be a number of working days.');
+  if(o.req>o.ps)return E('Required approval date should not be after the planned start.');
+  if(j==null)S.acts.push(o);else{const old=S.acts[j].id;if(old!==o.id)S.subs.forEach(s=>{s.links=s.links.map(x=>x===old?o.id:x)});Object.assign(S.acts[j],o)}
+  commit();closeM();toast('Activity saved')}
+
+/* ---------- views, events ---------- */
+let view='overview';const VIEWS=['overview','register','impact','dependency','what-if','report','setup'];
+function route(){const h=location.hash.slice(1);view=VIEWS.includes(h)?h:'overview';VIEWS.forEach(v=>{$('#v-'+v).hidden=v!==view});$$('#tabs a').forEach(a=>a.setAttribute('aria-current',a.getAttribute('href')==='#'+view?'page':'false'));if(view==='dependency')rDep();if(view==='what-if')wiCalc()}
+function render(){L=allLinks();M=msAn(L);$('#projName').textContent=S.set.project;$('#dataDate').value=S.set.dd;
+  const dm=$('#dMs'),dv=dm.value;dm.innerHTML='<option value="">All milestones</option>'+S.ms.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('');if(S.ms.some(m=>m.id===dv))dm.value=dv;
+  rOverview();rReg();rSched();$('#foot').innerHTML=[`Data date: ${fd(S.set.dd)}`,`Calendar: ${WEEKS[S.set.week].n}`,`Submittals: ${S.subs.length}`,`Activities: ${S.acts.length}`,`Overdue: ${S.subs.filter(odue).length}`,`Milestones exposed: ${M.filter(m=>m.exp>0).length}`].map(x=>`<span>${esc(x)}</span>`).join('');rRep();rMs();rSetForm();wiOptions();if(view==='dependency')rDep();if(view==='what-if')wiCalc()}
+function commit(){save();render()}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2200)}
+let DL=null;
+async function dl(name,data){if(!DL){toast('Downloads are not available here – use Copy instead');return}
+  try{await DL.save({filename:name,data});toast('Saved '+name)}catch(e){toast(e&&e.code==='declined'?'Download cancelled':'Download unavailable – use Copy instead')}}
+function repFile(){return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submittal and schedule impact report – ${esc(fd(S.set.dd))}</title><style>body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#12161c;max-width:1000px;margin:24px auto;padding:0 16px}h2{font-size:22px;margin:0}h3{font-size:16px;margin:22px 0 8px;border-bottom:2px solid #12161c;padding-bottom:4px}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px solid #cfd5dc;padding:5px 7px;text-align:left;vertical-align:top}th{background:#eef1f5}.num{text-align:right}.mute{color:#596273}.small{font-size:12px}.nw{white-space:nowrap}.empty{color:#596273}@media print{body{margin:0}}</style></head><body>${repHTML()}</body></html>`}
+let resetArm=0,delArm=null;
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,i=t.dataset.i!==undefined&&t.dataset.i!==''?+t.dataset.i:null;
+  switch(a){
+  case'open':wfAct=null;openSub(i);break;
+  case'close':closeM();break;
+  case'back':openSub(i);break;
+  case'flag':['#fq','#fdisc','#fst'].forEach(s=>$(s).value='');$('#fflag').value=t.dataset.f;rReg();location.hash='register';break;
+  case'clearf':['#fq','#fdisc','#fst','#fflag'].forEach(s=>$(s).value='');rReg();break;
+  case'sort':{const k=t.dataset.k;sortD=sortK===k?-sortD:1;sortK=k;rReg();break}
+  case'newsub':subForm(null);break;
+  case'editsub':subForm(i);break;
+  case'delsub':if(delArm!=='s'+i){delArm='s'+i;t.textContent='Click again to delete';return}S.subs.splice(i,1);delArm=null;commit();closeM();toast('Submittal deleted');break;
+  case'wf':wfAct=t.dataset.k||null;openSub(openI);break;
+  case'clrfc':S.subs[openI].fc='';commit();openSub(openI);break;
+  case'newact':actForm(null);break;
+  case'editact':actForm(+t.dataset.j);break;
+  case'delact':{const j=+t.dataset.j;if(delArm!=='a'+j){delArm='a'+j;t.textContent='Click again – also removes its links';return}const id=S.acts[j].id;S.acts.splice(j,1);S.subs.forEach(s=>{s.links=s.links.filter(x=>x!==id)});delArm=null;commit();closeM();toast('Activity deleted');break}
+  case'dsel':depSel=t.dataset.n;rDep();break;
+  case'towhatif':closeM();$('#wiSub').value=String(i);location.hash='what-if';wiCalc();break;
+  case'wisave':{const r=wiCalc();if(!r||isAp(r.s))return;r.s.fc=r.sd;r.s.hist.push({d:S.set.dd,ev:'Forecast approval set to '+fd(r.sd)+' (what-if)',by:'Planning',rev:r.s.rev,note:''});commit();toast('Forecast saved to '+r.s.id);break}
+  case'dlrep':dl('Submittal impact report '+S.set.dd+'.html',repFile());break;
+  case'dlcsv':dl('Submittal register '+S.set.dd+'.csv',csv());break;
+  case'cpyrep':{const txt=repText(),ta=$('#cpy');try{await navigator.clipboard.writeText(txt);toast('Report copied as text');ta.hidden=true}catch(err){ta.value=txt;ta.hidden=false;ta.focus();ta.select();toast('Select all and copy the text below')}break}
+  case'newms':S.ms.push({id:'MS-'+String(S.ms.length+1).padStart(2,'0')+'N',name:'New milestone',date:addWD(S.set.dd,60)});commit();break;
+  case'delms':{const m=S.ms[i];S.acts.forEach(x=>{if(x.ms===m.id)x.ms=''});S.ms.splice(i,1);commit();toast('Milestone deleted');break}
+  case'reset':if(!resetArm){resetArm=1;t.textContent='Click again to confirm reset';setTimeout(()=>{resetArm=0;t.textContent='Reset sample data'},4000);return}resetArm=0;t.textContent='Reset sample data';seed(today());depSel=null;commit();toast('Sample data restored');break;
+  }
+  if(a!=='delsub'&&a!=='delact')delArm=null;
+});
+document.addEventListener('submit',e=>{const f=e.target;e.preventDefault();
+  if(f.id==='sF')subSave(f);
+  else if(f.id==='aF')actSave(f);
+  else if(f.id==='wfF'){const s=S.subs[openI],err=wfSave(s,wfAct,f);if(err){$('#wfE').textContent=err;return}wfAct=null;commit();openSub(openI);toast('Workflow updated')}
+  else if(f.id==='fcF'){const v=f.elements.fc.value,s=S.subs[openI];if(v&&!okD(v))return;s.fc=v;s.hist.push({d:S.set.dd,ev:v?'Forecast approval set to '+fd(v):'Forecast cleared',by:'Planning',rev:s.rev,note:''});commit();openSub(openI);toast('Forecast updated')}
+  else if(f.id==='wiF')wiCalc();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ov.hidden)closeM();if(e.key==='Enter'&&e.target.matches('tr.rowlink')){wfAct=null;openSub(+e.target.dataset.i)}});
+ov.addEventListener('click',e=>{if(e.target===ov)closeM()});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.closest('#v-register .tool'))rReg();
+  if(t.closest('#wiF'))wiCalc();
+  if(t.name==='lead'&&t.form&&t.form.id==='aF'){const f=t.form,ps=f.elements.ps.value,n=Math.max(0,Math.round(+t.value||0));if(okD(ps))f.elements.req.value=addWD(ps,-n)}
+  if((t.name==='ps'||t.name==='req')&&t.form&&t.form.id==='aF'){const f=t.form;if(okD(f.elements.ps.value)&&okD(f.elements.req.value))f.elements.lead.value=wdb(f.elements.req.value,f.elements.ps.value)}
+});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='dataDate'&&okD(t.value)){S.set.dd=t.value;commit();toast('Data date set to '+fd(t.value))}
+  if(t.closest('#setF')){const n=t.name;let v=t.value;if(['review','resub','look','lowF'].includes(n)){v=Math.max(n==='review'||n==='look'?1:0,Math.round(+v||0));t.value=v}S.set[n]=v;commit()}
+  if(t.dataset.mi!==undefined){const m=S.ms[+t.dataset.mi],f=t.dataset.f,v=t.value.trim();if(!v||(f==='date'&&!okD(v))){t.value=m[f];return}if(f==='id'){if(S.ms.some(x=>x!==m&&x.id===v)){t.value=m.id;toast('Milestone ID already used');return}S.acts.forEach(a=>{if(a.ms===m.id)a.ms=v})}m[f]=v;commit()}
+  if(t.id==='dOnly'||t.id==='dMs'){depSel=null;rDep()}
+  if(t.closest('#wiF'))wiCalc();
+});
+window.addEventListener('hashchange',route);
+
+/* ---------- start ---------- */
+$('#fdisc').innerHTML='<option value="">All disciplines</option>'+DISC.map(d=>`<option>${d}</option>`).join('');
+$('#fst').innerHTML='<option value="">All statuses</option>'+ST.map(d=>`<option>${d}</option>`).join('');
+S=load()||seed(today());
+if(!WEEKS[S.set.week])S.set.week='sunthu';
+render();
+const w7=S.subs.findIndex(s=>s.id==='L2E-P3-SG-DD-0322');if(w7>=0&&S.subs[w7].links.length)$('#wiSub').value=String(w7);
+route();
+(async()=>{try{if(window.claude&&typeof window.claude.use==='function'){DL=await window.claude.use('downloads');if(DL){$('#dlRep').hidden=false;$('#dlCsv').hidden=false}}}catch(e){DL=null}})();
+}
+</script>
+</body>
+</html>
